@@ -1187,16 +1187,13 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettingsPage() {
-        val content = pageScroll()
+    val content = pageScroll()
 
-        sectionTitle(
-            content,
-            "Settings",
-            "Application
-            
-                "Application preferences"
-        )
-
+    sectionTitle(
+        content,
+        "Settings",
+        "Application preferences"
+    )
         val appCard = card(content, 15)
         sectionTitle(appCard, "Appearance")
         appCard.addView(
