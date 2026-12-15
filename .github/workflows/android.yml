@@ -17,9 +17,26 @@ jobs:
       - name: Download Discord Social SDK
         run: |
           mkdir -p app/libs
-          curl -fL --retry 3 \
-            "https://github.com/hridoyksa15-gif/halka-borolox-android-rpc/releases/download/sdk-1.11/discord_partner_sdk.aar" \
+
+          API="https://api.github.com/repos/hridoyksa15-gif/halka-borolox-android-rpc/releases/tags/sdk-1.11"
+
+          curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            "$API" -o release.json
+
+          echo "Release assets:"
+          jq -r '.assets[] | [.name, .state, .browser_download_url] | @tsv' release.json
+
+          ASSET_URL=$(jq -r '.assets[] | select(.name=="discord_partner_sdk.aar" and .state=="uploaded") | .browser_download_url' release.json)
+
+          if [ -z "$ASSET_URL" ]; then
+            echo "ERROR: discord_partner_sdk.aar not found in release"
+            exit 1
+          fi
+
+          curl -fL --retry 3 "$ASSET_URL" \
             -o app/libs/discord_partner_sdk.aar
+
           ls -lh app/libs/discord_partner_sdk.aar
 
       - name: Setup Java
