@@ -1,6 +1,6 @@
 #define DISCORDPP_IMPLEMENTATION
 
-#include <discord_partner_sdk/discordpp.h>
+#include "discordpp.h"
 
 #include <jni.h>
 #include <android/log.h>
