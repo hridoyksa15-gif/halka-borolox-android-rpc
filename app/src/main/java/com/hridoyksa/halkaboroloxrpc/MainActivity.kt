@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -49,19 +50,19 @@ class MainActivity : Activity() {
     private lateinit var searchBox: EditText
     private lateinit var categoryFilter: Spinner
     private lateinit var gameRows: LinearLayout
-    private lateinit var statusText: TextView
 
     private lateinit var largePreview: ImageView
     private lateinit var smallPreview: ImageView
 
     private var largeImageUrl = ""
     private var smallImageUrl = ""
-    private var largeImageUri: Uri? = null
-    private var smallImageUri: Uri? = null
     private var selectingSmall = false
 
     private var selectedGame = ""
     private var currentPage = "Home"
+
+    private var discordApplicationId = ""
+    private var discordReady = false
 
     private val customGames = mutableListOf<GameItem>()
     private val presets = mutableListOf<JSONObject>()
@@ -121,12 +122,33 @@ class MainActivity : Activity() {
         GameItem("Super Mario Odyssey", "Adventure", "Nintendo")
     )
 
+    private external fun nativeStart(applicationId: String): Boolean
+
+    private external fun nativeUpdatePresence(
+        game: String,
+        details: String,
+        state: String
+    ): Boolean
+
+    private external fun nativeClearPresence(): Boolean
+
+    private external fun nativeStop(): Boolean
+
+    companion object {
+        init {
+            System.loadLibrary("halka_rpc")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        discordApplicationId = getSharedPreferences(
+            "halka_rpc_data", MODE_PRIVATE
+        ).getString("discord_application_id", "") ?: ""
+
         loadCustomGames()
         loadPresets()
-
         buildAppShell()
         showPage("Home")
     }
@@ -170,9 +192,12 @@ class MainActivity : Activity() {
     ): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            if (padding > 0) setPadding(
-                dp(padding), dp(padding), dp(padding), dp(padding)
-            )
+            if (padding > 0) {
+                setPadding(
+                    dp(padding), dp(padding),
+                    dp(padding), dp(padding)
+                )
+            }
             parent?.addView(
                 this,
                 LinearLayout.LayoutParams(
@@ -234,9 +259,8 @@ class MainActivity : Activity() {
         title: String,
         subtitle: String = ""
     ) {
-        val heading = text(title, 18f, white, true)
         parent.addView(
-            heading,
+            text(title, 18f, white, true),
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(34)
@@ -245,15 +269,12 @@ class MainActivity : Activity() {
 
         if (subtitle.isNotEmpty()) {
             val sub = text(subtitle, 12f, muted)
-            parent.addView(sub)
             sub.setPadding(0, 0, 0, dp(12))
+            parent.addView(sub)
         }
     }
 
-    private fun label(
-        parent: LinearLayout,
-        value: String
-    ) {
+    private fun label(parent: LinearLayout, value: String) {
         val view = text(value, 13f, muted, true)
         view.setPadding(0, dp(8), 0, dp(6))
         parent.addView(view)
@@ -312,6 +333,52 @@ class MainActivity : Activity() {
         return view
     }
 
+    private fun imageIcon(
+        resource: Int,
+        tint: Int = accent,
+        size: Int = 25
+    ): ImageView {
+        return ImageView(this).apply {
+            setImageResource(resource)
+            imageTintList =
+                android.content.res.ColorStateList.valueOf(tint)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        }
+    }
+
+    private fun discordButton(
+        parent: LinearLayout,
+        title: String,
+        action: () -> Unit
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(accent, 13)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setOnClickListener { action() }
+        }
+
+        row.addView(
+            imageIcon(R.drawable.ic_discord, Color.WHITE, 23)
+        )
+
+        val label = text(title, 14f, Color.WHITE, true)
+        label.setPadding(dp(10), 0, 0, 0)
+        row.addView(label)
+
+        parent.addView(
+            row,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(48)
+            ).apply {
+                bottomMargin = dp(9)
+            }
+        )
+    }
+
     private fun buildAppShell() {
         mainRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -319,6 +386,7 @@ class MainActivity : Activity() {
         }
 
         pageContainer = FrameLayout(this)
+
         bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -351,11 +419,11 @@ class MainActivity : Activity() {
         bottomBar.removeAllViews()
 
         val items = listOf(
-            "Home" to "⌂",
-            "Games" to "▣",
-            "Create" to "＋",
-            "Presets" to "▤",
-            "Settings" to "⚙"
+            Triple("Home", R.drawable.ic_home, "Home"),
+            Triple("Games", R.drawable.ic_gamepad, "Games"),
+            Triple("Create", R.drawable.ic_add, "Create"),
+            Triple("Presets", R.drawable.ic_bookmark, "Presets"),
+            Triple("Settings", R.drawable.ic_settings, "Settings")
         )
 
         items.forEach { item ->
@@ -368,23 +436,21 @@ class MainActivity : Activity() {
                 setOnClickListener { showPage(item.first) }
             }
 
-            val symbol = text(
-                item.second,
-                20f,
-                if (active) accent else muted,
-                true
+            tab.addView(
+                imageIcon(
+                    item.second,
+                    if (active) accent else muted,
+                    22
+                )
             )
-            symbol.gravity = Gravity.CENTER
 
             val title = text(
-                item.first,
+                item.third,
                 10f,
                 if (active) white else muted,
                 active
             )
             title.gravity = Gravity.CENTER
-
-            tab.addView(symbol)
             tab.addView(title)
 
             bottomBar.addView(
@@ -407,22 +473,6 @@ class MainActivity : Activity() {
             "Presets" -> buildPresetsPage()
             "Settings" -> buildSettingsPage()
         }
-    }
-
-    private fun createPage(title: String): LinearLayout {
-        val wrapper = vertical()
-
-        val toolbar = horizontal(wrapper)
-        toolbar.setPadding(dp(18), dp(12), dp(18), dp(12))
-
-        val heading = text(title, 22f, white, true)
-        toolbar.addView(
-            heading,
-            LinearLayout.LayoutParams(0, dp(48), 1f)
-        )
-
-        val scrollContent = pageScroll()
-        return scrollContent
     }
 
     private fun loadCustomGames() {
@@ -491,8 +541,7 @@ class MainActivity : Activity() {
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
-    
-    private fun buildHomePage() {
+        private fun buildHomePage() {
         val content = pageScroll()
 
         val header = horizontal(content)
@@ -502,24 +551,27 @@ class MainActivity : Activity() {
         )
         header.addView(text("● ONLINE", 11f, green, true))
 
-        val welcome = text("Your Discord Presence", 25f, white, true)
+        val welcome = text(
+            "Your Discord Presence", 25f, white, true
+        )
         welcome.setPadding(0, dp(12), 0, dp(5))
         content.addView(welcome)
+
         content.addView(
-            text("Make your gaming status look different.", 13f, muted)
+            text(
+                "Make your gaming status look different.",
+                13f, muted
+            )
         )
 
         val profileCard = card(content, 17)
         val profileRow = horizontal(profileCard)
 
-        val avatar = TextView(this).apply {
-            text = "D"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = rounded(accent, 50)
-        }
+        val avatar = imageIcon(
+            R.drawable.ic_user, accent, 48
+        )
+        avatar.background = rounded(surfaceDark, 50)
+
         profileRow.addView(
             avatar,
             LinearLayout.LayoutParams(dp(54), dp(54))
@@ -527,27 +579,42 @@ class MainActivity : Activity() {
 
         val profileInfo = vertical()
         profileInfo.setPadding(dp(13), 0, 0, 0)
-        profileInfo.addView(text("Discord Profile", 15f, white, true))
         profileInfo.addView(
-            text("Not connected", 12f, muted)
+            text("Discord Profile", 15f, white, true)
         )
+        profileInfo.addView(
+            text(
+                if (discordReady) "RPC Initialized" else "Not connected",
+                12f,
+                if (discordReady) green else muted
+            )
+        )
+
         profileRow.addView(
             profileInfo,
             LinearLayout.LayoutParams(0, dp(58), 1f)
         )
 
-        val offline = text("● OFFLINE", 10f, yellow, true)
-        profileRow.addView(offline)
+        profileRow.addView(
+            text(
+                if (discordReady) "● READY" else "● OFFLINE",
+                10f,
+                if (discordReady) green else yellow,
+                true
+            )
+        )
 
-        // Extra spacing between profile and connect button.
-        val profileSpace = View(this)
         profileCard.addView(
-            profileSpace,
+            View(this),
             LinearLayout.LayoutParams(1, dp(23))
         )
 
-        button(profileCard, "Connect Discord", accent) {
-            toast("Discord connection is not configured yet.")
+        discordButton(
+            profileCard,
+            if (discordReady) "Discord RPC Ready"
+            else "Connect Discord"
+        ) {
+            connectDiscord()
         }
 
         val quickCard = card(content, 15)
@@ -558,10 +625,11 @@ class MainActivity : Activity() {
         )
 
         val quickRow = horizontal(quickCard)
+
         val quickItems = listOf(
-            Triple("Browse Games", "▣", "Games"),
-            Triple("Create", "＋", "Create"),
-            Triple("Saved Presets", "▤", "Presets")
+            Triple("Browse Games", R.drawable.ic_gamepad, "Games"),
+            Triple("Create", R.drawable.ic_add, "Create"),
+            Triple("Saved Presets", R.drawable.ic_bookmark, "Presets")
         )
 
         quickItems.forEach { item ->
@@ -571,9 +639,9 @@ class MainActivity : Activity() {
             tile.setPadding(dp(4), dp(12), dp(4), dp(12))
             tile.setOnClickListener { showPage(item.third) }
 
-            val symbol = text(item.second, 22f, accent, true)
-            symbol.gravity = Gravity.CENTER
-            tile.addView(symbol)
+            tile.addView(
+                imageIcon(item.second, accent, 26)
+            )
 
             val title = text(item.first, 10f, white, true)
             title.gravity = Gravity.CENTER
@@ -588,28 +656,26 @@ class MainActivity : Activity() {
             )
         }
 
-                val statusCard = card(content, 16)
+        val statusCard = card(content, 16)
         sectionTitle(statusCard, "Presence Status")
 
         statusCard.addView(
-            text("Ready to create your gaming identity?", 14f, white)
+            text(
+                "Ready to create your gaming identity?",
+                14f, white
+            )
         )
 
         statusCard.addView(
             text(
                 "Choose a game, customize your activity and save your favorite presets.",
-                12f,
-                muted
+                12f, muted
             )
         )
 
-        // Extra space above the button
         statusCard.addView(
             View(this),
-            LinearLayout.LayoutParams(
-                1,
-                dp(24)
-            )
+            LinearLayout.LayoutParams(1, dp(24))
         )
 
         button(statusCard, "Create Custom RPC", green) {
@@ -622,8 +688,7 @@ class MainActivity : Activity() {
         libraryCard.addView(
             text(
                 "${builtInGames.size + customGames.size} games available in your library",
-                13f,
-                muted
+                13f, muted
             )
         )
 
@@ -645,7 +710,7 @@ class MainActivity : Activity() {
             content,
             "Game Activity",
             "Choose a game and create its presence",
-            "▣",
+            R.drawable.ic_gamepad,
             accent
         ) {
             showPage("Games")
@@ -655,7 +720,7 @@ class MainActivity : Activity() {
             content,
             "Custom RPC",
             "Build your own custom activity",
-            "✎",
+            R.drawable.ic_add,
             green
         ) {
             showPage("Custom RPC")
@@ -665,7 +730,7 @@ class MainActivity : Activity() {
             content,
             "Saved Presets",
             "Use your saved activity templates",
-            "▤",
+            R.drawable.ic_bookmark,
             yellow
         ) {
             showPage("Presets")
@@ -676,7 +741,7 @@ class MainActivity : Activity() {
         parent: LinearLayout,
         title: String,
         description: String,
-        symbol: String,
+        iconResource: Int,
         iconColor: Int,
         action: () -> Unit
     ) {
@@ -685,8 +750,9 @@ class MainActivity : Activity() {
         item.gravity = Gravity.CENTER_VERTICAL
         item.setOnClickListener { action() }
 
-        val iconView = text(symbol, 23f, iconColor, true)
-        iconView.gravity = Gravity.CENTER
+        val iconView = imageIcon(
+            iconResource, iconColor, 27
+        )
         iconView.background = rounded(surfaceDark, 13)
 
         item.addView(
@@ -717,6 +783,7 @@ class MainActivity : Activity() {
         )
 
         searchBox = field(content, "Search games...")
+
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(
                 s: CharSequence?,
@@ -753,13 +820,14 @@ class MainActivity : Activity() {
         )
 
         categoryFilter.onItemSelectedListener =
-            object : android.widget.AdapterView.OnItemSelectedListener {
+            object : AdapterView.OnItemSelectedListener {
+
                 override fun onNothingSelected(
-                    parent: android.widget.AdapterView<*>?
+                    parent: AdapterView<*>?
                 ) {}
 
                 override fun onItemSelected(
-                    parent: android.widget.AdapterView<*>?,
+                    parent: AdapterView<*>?,
                     view: View?,
                     position: Int,
                     id: Long
@@ -768,7 +836,7 @@ class MainActivity : Activity() {
                 }
             }
 
-        button(content, "＋ Add Custom Game", green) {
+        button(content, "Add Custom Game", green) {
             showAddGameDialog()
         }
 
@@ -787,6 +855,7 @@ class MainActivity : Activity() {
             android.R.layout.simple_spinner_item,
             values
         )
+
         adapter.setDropDownViewResource(
             android.R.layout.simple_spinner_dropdown_item
         )
@@ -807,9 +876,7 @@ class MainActivity : Activity() {
         return spinner
     }
 
-    private fun refreshGameList(
-        platformFilter: String = "All Platforms"
-    ) {
+    private fun refreshGameList() {
         if (!::gameRows.isInitialized) return
 
         gameRows.removeAllViews()
@@ -819,12 +886,11 @@ class MainActivity : Activity() {
         } else ""
 
         val filter = if (::categoryFilter.isInitialized) {
-            categoryFilter.selectedItem?.toString() ?: platformFilter
-        } else platformFilter
+            categoryFilter.selectedItem?.toString()
+                ?: "All Platforms"
+        } else "All Platforms"
 
-        val allGames = builtInGames + customGames
-
-        val filtered = allGames.filter { game ->
+        val filtered = (builtInGames + customGames).filter { game ->
             val matchesName =
                 game.name.contains(query, ignoreCase = true)
 
@@ -842,8 +908,7 @@ class MainActivity : Activity() {
         if (filtered.isEmpty()) {
             val empty = text(
                 "No games found. Try another search.",
-                13f,
-                muted
+                13f, muted
             )
             empty.setPadding(0, dp(18), 0, dp(18))
             gameRows.addView(empty)
@@ -862,8 +927,7 @@ class MainActivity : Activity() {
             gameInfo.addView(
                 text(
                     "${game.category} • ${game.platform}",
-                    11f,
-                    muted
+                    11f, muted
                 )
             )
 
@@ -878,13 +942,13 @@ class MainActivity : Activity() {
                 if (selectedGame == game.name) green else accent,
                 true
             )
+
             select.gravity = Gravity.CENTER
             select.setPadding(dp(10), dp(8), dp(10), dp(8))
             select.background = rounded(surfaceDark, 10)
 
             select.setOnClickListener {
                 selectedGame = game.name
-                refreshGameSelection()
                 showPage("Custom RPC")
             }
 
@@ -892,14 +956,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refreshGameSelection() {
-        if (::gameRows.isInitialized) {
-            refreshGameList()
-        }
-    }
-
     private fun showAddGameDialog() {
         val layout = vertical(null, 12)
+
         val nameInput = field(layout, "Game name")
         val categoryInput = field(layout, "Category")
         val platformInput = field(layout, "Platform")
@@ -909,11 +968,12 @@ class MainActivity : Activity() {
             .setView(layout)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Add") { _, _ ->
+
                 val name = nameInput.text.toString().trim()
-                val category = categoryInput.text.toString().trim()
-                    .ifEmpty { "Custom" }
-                val gamePlatform = platformInput.text.toString().trim()
-                    .ifEmpty { "PC" }
+                val category = categoryInput.text.toString()
+                    .trim().ifEmpty { "Custom" }
+                val gamePlatform = platformInput.text.toString()
+                    .trim().ifEmpty { "PC" }
 
                 if (name.isEmpty()) {
                     toast("Enter a game name.")
@@ -922,7 +982,9 @@ class MainActivity : Activity() {
                         GameItem(name, category, gamePlatform)
                     )
                     saveCustomGames()
-                    refreshGameList()
+                    if (::gameRows.isInitialized) {
+                        refreshGameList()
+                    }
                     toast("Game added successfully.")
                 }
             }
@@ -1028,15 +1090,19 @@ class MainActivity : Activity() {
             showActivityPreview()
         }
 
-        button(content, "Connect Discord", surfaceDark) {
-            toast("Discord connection is not configured yet.")
+        discordButton(content, "Connect Discord / Update Presence") {
+            if (discordReady) {
+                publishPresence()
+            } else {
+                connectDiscord()
+            }
         }
     }
-
-    private fun saveCurrentPreset() {
+        private fun saveCurrentPreset() {
         if (!::gameName.isInitialized) return
 
         val name = gameName.text.toString().trim()
+
         if (name.isEmpty()) {
             toast("Enter an activity name first.")
             return
@@ -1063,14 +1129,17 @@ class MainActivity : Activity() {
 
         val message = buildString {
             append(gameName.text.toString())
+
             if (details.text.isNotEmpty()) {
                 append("\n")
                 append(details.text.toString())
             }
+
             if (state.text.isNotEmpty()) {
                 append("\n")
                 append(state.text.toString())
             }
+
             append("\n\n")
             append(activityType.selectedItem.toString())
             append(" • ")
@@ -1096,18 +1165,12 @@ class MainActivity : Activity() {
         if (presets.isEmpty()) {
             val emptyCard = card(content)
             emptyCard.addView(
-                text(
-                    "No saved presets yet.",
-                    15f,
-                    white,
-                    true
-                )
+                text("No saved presets yet.", 15f, white, true)
             )
             emptyCard.addView(
                 text(
                     "Create a Custom RPC and save it as a preset.",
-                    12f,
-                    muted
+                    12f, muted
                 )
             )
             return
@@ -1119,25 +1182,21 @@ class MainActivity : Activity() {
             item.addView(
                 text(
                     preset.optString("name", "Untitled"),
-                    15f,
-                    white,
-                    true
+                    15f, white, true
                 )
             )
 
             item.addView(
                 text(
                     preset.optString("details"),
-                    12f,
-                    muted
+                    12f, muted
                 )
             )
 
             item.addView(
                 text(
                     "${preset.optString("activityType")} • ${preset.optString("platform")}",
-                    11f,
-                    green
+                    11f, green
                 )
             )
 
@@ -1145,26 +1204,25 @@ class MainActivity : Activity() {
                 selectedGame = preset.optString("name")
                 showPage("Custom RPC")
 
-                if (::gameName.isInitialized) {
-                    gameName.setText(preset.optString("name"))
-                    details.setText(preset.optString("details"))
-                    state.setText(preset.optString("state"))
-                    customPlatform.setText(
-                        preset.optString("customPlatform")
-                    )
+                gameName.setText(preset.optString("name"))
+                details.setText(preset.optString("details"))
+                state.setText(preset.optString("state"))
+                customPlatform.setText(
+                    preset.optString("customPlatform")
+                )
 
-                    setSpinnerValue(
-                        platform,
-                        preset.optString("platform")
-                    )
-                    setSpinnerValue(
-                        activityType,
-                        preset.optString("activityType")
-                    )
+                setSpinnerValue(
+                    platform,
+                    preset.optString("platform")
+                )
 
-                    largeImageUrl = preset.optString("largeImage")
-                    smallImageUrl = preset.optString("smallImage")
-                }
+                setSpinnerValue(
+                    activityType,
+                    preset.optString("activityType")
+                )
+
+                largeImageUrl = preset.optString("largeImage")
+                smallImageUrl = preset.optString("smallImage")
             }
 
             button(item, "Delete Preset", red) {
@@ -1187,6 +1245,7 @@ class MainActivity : Activity() {
         value: String
     ) {
         val adapter = spinner.adapter
+
         for (i in 0 until adapter.count) {
             if (adapter.getItem(i).toString() == value) {
                 spinner.setSelection(i)
@@ -1196,20 +1255,62 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettingsPage() {
-    val content = pageScroll()
+        val content = pageScroll()
 
-    sectionTitle(
-        content,
-        "Settings",
-        "Application preferences"
-    )
+        sectionTitle(
+            content,
+            "Settings",
+            "Application preferences"
+        )
+
+        val discordCard = card(content, 15)
+        sectionTitle(discordCard, "Discord Connection")
+
+        discordCard.addView(
+            text(
+                if (discordReady) "RPC initialized"
+                else "Not initialized",
+                13f,
+                if (discordReady) green else muted
+            )
+        )
+
+        button(
+            discordCard,
+            "Set Discord Application ID",
+            accent
+        ) {
+            showApplicationIdDialog()
+        }
+
+        button(
+            discordCard,
+            "Connect Discord",
+            surfaceDark
+        ) {
+            connectDiscord()
+        }
+
+        button(
+            discordCard,
+            "Clear Discord Presence",
+            red
+        ) {
+            if (discordReady) {
+                nativeClearPresence()
+                toast("Presence clear request sent.")
+            } else {
+                toast("Discord RPC is not initialized.")
+            }
+        }
+
         val appCard = card(content, 15)
         sectionTitle(appCard, "Appearance")
+
         appCard.addView(
             text(
                 "Halka Borolox uses a dark navy theme with blue accents.",
-                13f,
-                muted
+                13f, muted
             )
         )
 
@@ -1219,8 +1320,7 @@ class MainActivity : Activity() {
         dataCard.addView(
             text(
                 "Your custom games and saved presets are stored locally on this device.",
-                12f,
-                muted
+                12f, muted
             )
         )
 
@@ -1254,6 +1354,7 @@ class MainActivity : Activity() {
 
         val aboutCard = card(content, 15)
         sectionTitle(aboutCard, "About")
+
         aboutCard.addView(
             text("Halka Borolox RPC", 16f, white, true)
         )
@@ -1263,16 +1364,153 @@ class MainActivity : Activity() {
         aboutCard.addView(
             text(
                 "A custom gaming presence interface.",
-                12f,
-                muted
+                12f, muted
             )
         )
+    }
+
+    private fun showApplicationIdDialog() {
+        val input = EditText(this).apply {
+            hint = "Discord Application ID"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setText(discordApplicationId)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Discord Application ID")
+            .setMessage(
+                "Enter your numeric Application ID from Discord Developer Portal."
+            )
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+
+                if (value.length < 15 ||
+                    value.any { !it.isDigit() }
+                ) {
+                    toast("Enter a valid Application ID.")
+                } else {
+                    discordApplicationId = value
+
+                    getSharedPreferences(
+                        "halka_rpc_data", MODE_PRIVATE
+                    ).edit()
+                        .putString(
+                            "discord_application_id",
+                            value
+                        )
+                        .apply()
+
+                    toast("Application ID saved.")
+                    startDiscordRpc()
+                }
+            }
+            .show()
+    }
+
+    private fun connectDiscord() {
+        try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo("com.discord", 0)
+        } catch (_: Exception) {
+            toast("Install Discord and sign in first.")
+            return
+        }
+
+        if (discordReady) {
+            toast("Discord RPC is already initialized.")
+            return
+        }
+
+        if (discordApplicationId.isBlank()) {
+            showApplicationIdDialog()
+        } else {
+            startDiscordRpc()
+        }
+    }
+
+    private fun startDiscordRpc() {
+        val started = try {
+            nativeStart(discordApplicationId)
+        } catch (error: UnsatisfiedLinkError) {
+            toast("Native library could not load.")
+            false
+        } catch (_: Exception) {
+            false
+        }
+
+        if (started) {
+            discordReady = true
+            toast("Discord RPC initialized.")
+            showPage("Home")
+        } else {
+            discordReady = false
+            toast("RPC initialization failed. Check Application ID.")
+        }
+    }
+
+    private fun publishPresence() {
+        if (!discordReady) {
+            connectDiscord()
+            return
+        }
+
+        if (!::gameName.isInitialized) return
+
+        val name = gameName.text.toString().trim()
+
+        if (name.isBlank()) {
+            toast("Enter a game name first.")
+            return
+        }
+
+        val detailText = details.text.toString().trim()
+
+        val platformName =
+            if (platform.selectedItem.toString() == "Custom") {
+                customPlatform.text.toString().trim()
+            } else {
+                platform.selectedItem.toString()
+            }
+
+        val stateText = buildString {
+            val enteredState = state.text.toString().trim()
+
+            if (enteredState.isNotEmpty()) {
+                append(enteredState)
+            }
+
+            if (platformName.isNotEmpty()) {
+                if (isNotEmpty()) append(" • ")
+                append(platformName)
+            }
+        }
+
+        val sent = try {
+            nativeUpdatePresence(
+                name,
+                detailText,
+                stateText
+            )
+        } catch (_: Exception) {
+            false
+        }
+
+        if (sent) {
+            toast("Presence update request sent.")
+        } else {
+            toast("Presence update failed.")
+        }
     }
 
     private fun chooseImage(small: Boolean) {
         selectingSmall = small
 
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val intent = Intent(
+            Intent.ACTION_OPEN_DOCUMENT
+        ).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
         }
@@ -1290,7 +1528,11 @@ class MainActivity : Activity() {
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
 
         if (requestCode == 1001 &&
             resultCode == RESULT_OK &&
@@ -1307,14 +1549,12 @@ class MainActivity : Activity() {
             }
 
             if (selectingSmall) {
-                smallImageUri = uri
                 smallImageUrl = uri.toString()
 
                 if (::smallPreview.isInitialized) {
                     smallPreview.setImageURI(uri)
                 }
             } else {
-                largeImageUri = uri
                 largeImageUrl = uri.toString()
 
                 if (::largePreview.isInitialized) {
@@ -1324,5 +1564,17 @@ class MainActivity : Activity() {
 
             toast("Image selected.")
         }
+    }
+
+    override fun onDestroy() {
+        if (discordReady) {
+            try {
+                nativeStop()
+            } catch (_: Exception) {
+            }
+            discordReady = false
+        }
+
+        super.onDestroy()
     }
 }
