@@ -10,6 +10,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -74,6 +76,25 @@ class MainActivity : Activity() {
     private var discordLoginPending = false
     private var discordUsername: String? = null
     private var discordAvatarUrl: String? = null
+    private val discordCallbackHandler = Handler(Looper.getMainLooper())
+    private val discordCallbackPump = object : Runnable {
+        override fun run() {
+            if (!discordSdkStarted) return
+
+            val callbacksRan = try {
+                nativeRunCallbacks()
+            } catch (error: UnsatisfiedLinkError) {
+                Log.e("HalkaBoroloxRPC", "Discord callback pump is unavailable.", error)
+                false
+            }
+
+            if (callbacksRan) {
+                discordCallbackHandler.postDelayed(this, 16L)
+            } else {
+                onDiscordAuthError("Discord SDK callback processing stopped.")
+            }
+        }
+    }
 
     private val customGames = mutableListOf<GameItem>()
     private val presets = mutableListOf<JSONObject>()
@@ -139,6 +160,8 @@ class MainActivity : Activity() {
 
     private external fun nativeUpdateActivityReference(): Boolean
 
+    private external fun nativeRunCallbacks(): Boolean
+
     private external fun nativeUpdatePresence(
         game: String,
         details: String,
@@ -169,10 +192,15 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        DiscordSocialSdkInit.setEngineActivity(this)
         if (nativeUpdateActivityReference()) {
             discordSdkStarted = true
+            startDiscordCallbackPump()
         }
+    }
+
+    private fun startDiscordCallbackPump() {
+        discordCallbackHandler.removeCallbacks(discordCallbackPump)
+        discordCallbackHandler.post(discordCallbackPump)
     }
 
     private fun dp(value: Int): Int =
@@ -1430,12 +1458,16 @@ class MainActivity : Activity() {
         }
 
         discordSdkStarted = true
+        startDiscordCallbackPump()
         discordLoginPending = true
         refreshConnectionPage()
         val authorizationStarted = try {
             nativeAuthorize()
         } catch (error: UnsatisfiedLinkError) {
             Log.e("HalkaBoroloxRPC", "Discord authorization could not be started.", error)
+            false
+        } catch (error: RuntimeException) {
+            Log.e("HalkaBoroloxRPC", "Discord authorization failed before launch.", error)
             false
         }
 
@@ -1638,6 +1670,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        discordCallbackHandler.removeCallbacks(discordCallbackPump)
         if (discordSdkStarted && isFinishing) {
             Log.i("HalkaBoroloxRPC", "Stopping Discord SDK as the activity is finishing.")
             try {

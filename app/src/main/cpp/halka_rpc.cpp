@@ -6,13 +6,11 @@
 #include <android/log.h>
 
 #include <memory>
-#include <thread>
-#include <atomic>
-#include <chrono>
 #include <string>
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <exception>
 #include <utility>
 
 #define LOG_TAG "HalkaBoroloxRPC"
@@ -30,10 +28,6 @@ static constexpr char kExpectedRedirectUri[] =
     "discord-1582520786910974155:/authorize/callback";
 
 static std::shared_ptr<discordpp::Client> discordClient;
-
-static std::atomic<bool> callbackRunning(false);
-
-static std::thread callbackThread;
 
 static std::mutex clientMutex;
 static std::mutex activityMutex;
@@ -210,7 +204,7 @@ JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         JNIEnv* env,
         jobject activity,
-        jstring applicationId) {
+        jstring applicationId) try {
 
     setActivityReference(env, activity);
     std::lock_guard<std::mutex> lock(clientMutex);
@@ -259,21 +253,15 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
     );
     discordClient->SetApplicationId(appId);
 
-    callbackRunning = true;
-
-    callbackThread = std::thread([]() {
-        while (callbackRunning.load()) {
-            discordpp::RunCallbacks();
-
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(10)
-            );
-        }
-    });
-
     LOGI("Discord RPC initialized");
 
     return JNI_TRUE;
+} catch (const std::exception& error) {
+    LOGE("Discord SDK initialization failed: %s", error.what());
+    return JNI_FALSE;
+} catch (...) {
+    LOGE("Discord SDK initialization failed with an unknown exception.");
+    return JNI_FALSE;
 }
 
 extern "C"
@@ -292,9 +280,26 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdateActivityReference(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeRunCallbacks(
         JNIEnv*,
         jobject) {
+    try {
+        discordpp::RunCallbacks();
+        return JNI_TRUE;
+    } catch (const std::exception& error) {
+        LOGE("Discord callback processing failed: %s", error.what());
+    } catch (...) {
+        LOGE("Discord callback processing failed with an unknown exception.");
+    }
+
+    return JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
+        JNIEnv*,
+        jobject) try {
     std::lock_guard<std::mutex> lock(clientMutex);
 
     if (discordClient == nullptr || authorizationInProgress.exchange(true)) {
@@ -372,6 +377,14 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
     );
 
     return JNI_TRUE;
+} catch (const std::exception& error) {
+    authorizationInProgress = false;
+    LOGE("Unable to start Discord authorization: %s", error.what());
+    return JNI_FALSE;
+} catch (...) {
+    authorizationInProgress = false;
+    LOGE("Unable to start Discord authorization due to an unknown exception.");
+    return JNI_FALSE;
 }
 
 extern "C"
@@ -475,16 +488,6 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStop(
         if (discordClient != nullptr) {
             discordClient->ClearRichPresence();
         }
-    }
-
-    std::this_thread::sleep_for(
-        std::chrono::milliseconds(100)
-    );
-
-    callbackRunning = false;
-
-    if (callbackThread.joinable()) {
-        callbackThread.join();
     }
 
     {
