@@ -12,15 +12,14 @@ import android.text.TextWatcher
 import android.text.InputType
 import android.view.Gravity
 import android.widget.*
-import org.json.JSONArray
-import org.json.JSONObject
 
 data class GameItem(val name: String, val category: String)
 
 class MainActivity : Activity() {
+
     private val white = Color.WHITE
     private val green = Color.rgb(65, 210, 135)
-    private val background = Color.rgb(19, 21, 33)
+    private val screenBackground = Color.rgb(19, 21, 33)
 
     private lateinit var gameName: EditText
     private lateinit var details: EditText
@@ -66,16 +65,16 @@ class MainActivity : Activity() {
 
     private val customGames = mutableListOf<GameItem>()
     private var visibleGames = listOf<GameItem>()
-    private lateinit var listAdapter: ArrayAdapter<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         loadCustomGames()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 25, 22, 25)
-            setBackgroundColor(background)
+            setBackgroundColor(screenBackground)
         }
 
         val scroll = ScrollView(this)
@@ -97,9 +96,12 @@ class MainActivity : Activity() {
                 setHintTextColor(Color.LTGRAY)
                 textSize = 15f
                 setSingleLine(true)
-                if (uri) inputType =
-                    InputType.TYPE_CLASS_TEXT or
-                    InputType.TYPE_TEXT_VARIATION_URI
+
+                if (uri) {
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_VARIATION_URI
+                }
+
                 setPadding(14, 8, 14, 8)
                 root.addView(this)
             }
@@ -139,47 +141,75 @@ class MainActivity : Activity() {
         })
 
         // GAME LIBRARY
+
         label("🎮 GAME LIBRARY")
 
         searchBox = field("Search any game")
+
         categoryFilter = spinner(arrayOf(
-            "All Games", "Mobile", "PC", "PC / Console",
-            "All Platforms", "My Custom Games"
+            "All Games",
+            "Mobile",
+            "PC",
+            "PC / Console",
+            "All Platforms",
+            "My Custom Games"
         ))
 
         gameList = ListView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 300
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                300
             )
             setBackgroundColor(Color.rgb(30, 33, 48))
+            choiceMode = ListView.CHOICE_MODE_SINGLE
         }
+
         root.addView(gameList)
 
-        button("ADD MY OWN GAME") { showAddGameDialog() }
+        button("ADD MY OWN GAME") {
+            showAddGameDialog()
+        }
 
         button("USE SELECTED GAME") {
             val position = gameList.checkedItemPosition
+
             if (position >= 0 && position < visibleGames.size) {
                 gameName.setText(visibleGames[position].name)
                 status.text = "Selected: ${visibleGames[position].name}"
             } else {
-                Toast.makeText(this, "Select a game first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "Select a game first",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
 
         setupGameList()
 
         // ACTIVITY SETTINGS
+
         label("ACTIVITY TYPE")
+
         activityType = spinner(arrayOf(
-            "Playing", "Listening", "Watching",
-            "Streaming", "Competing", "Custom"
+            "Playing",
+            "Listening",
+            "Watching",
+            "Streaming",
+            "Competing",
+            "Custom"
         ))
 
         label("PLATFORM")
+
         platform = spinner(arrayOf(
-            "PlayStation", "Xbox", "Steam", "PC",
-            "Android", "Nintendo", "Custom"
+            "PlayStation",
+            "Xbox",
+            "Steam",
+            "PC",
+            "Android",
+            "Nintendo",
+            "Custom"
         ))
 
         customPlatform = field("Custom platform name")
@@ -193,32 +223,44 @@ class MainActivity : Activity() {
         label("STATE")
         state = field("Example: Playing with friends")
 
+        // LARGE IMAGE
+
         label("LARGE IMAGE")
+
         largePreview = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LinearLayout.LayoutParams(190, 150)
             setBackgroundColor(Color.DKGRAY)
         }
+
         root.addView(largePreview)
 
         button("CHOOSE LARGE IMAGE FROM GALLERY") {
             chooseImage(false)
         }
+
         largeImageUrl = field("Paste large image URL", true)
 
+        // SMALL IMAGE
+
         label("SMALL IMAGE / LOGO")
+
         smallPreview = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(90, 90)
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(Color.DKGRAY)
         }
+
         root.addView(smallPreview)
 
         button("CHOOSE SMALL IMAGE FROM GALLERY") {
             chooseImage(true)
         }
+
         smallImageUrl = field("Paste small image URL", true)
+
+        // ACTIVITY CONTROL
 
         label("ACTIVITY CONTROL")
 
@@ -236,14 +278,20 @@ class MainActivity : Activity() {
             }
 
             val selectedPlatform =
-                if (platform.selectedItem.toString() == "Custom" &&
-                    customPlatform.text.isNotBlank())
+                if (
+                    platform.selectedItem.toString() == "Custom" &&
+                    customPlatform.text.isNotBlank()
+                ) {
                     customPlatform.text.toString()
-                else platform.selectedItem.toString()
+                } else {
+                    platform.selectedItem.toString()
+                }
 
             status.text =
                 "Preview: ${activityType.selectedItem} on $selectedPlatform\n" +
-                "${gameName.text}\n${details.text}\n${state.text}"
+                "${gameName.text}\n" +
+                "${details.text}\n" +
+                "${state.text}"
         }
 
         button("STOP PREVIEW") {
@@ -251,18 +299,28 @@ class MainActivity : Activity() {
         }
 
         root.addView(status)
+
         setContentView(scroll)
     }
 
+    // GAME LIST
+
     private fun setupGameList() {
+
         fun refresh() {
-            val query = searchBox.text.toString().trim().lowercase()
-            val category = categoryFilter.selectedItem.toString()
+            val query = searchBox.text.toString()
+                .trim().lowercase()
+
+            val category = categoryFilter.selectedItem?.toString()
+                ?: "All Games"
 
             val allGames = builtInGames + customGames
 
             visibleGames = allGames.filter { game ->
-                val matchesSearch = game.name.lowercase().contains(query)
+
+                val matchesSearch =
+                    game.name.lowercase().contains(query)
+
                 val matchesCategory = when (category) {
                     "Mobile" -> game.category == "Mobile"
                     "PC" -> game.category == "PC"
@@ -271,29 +329,49 @@ class MainActivity : Activity() {
                     "My Custom Games" -> customGames.contains(game)
                     else -> true
                 }
+
                 matchesSearch && matchesCategory
             }
 
-            listAdapter = ArrayAdapter(
+            val adapter = ArrayAdapter(
                 this,
                 android.R.layout.simple_list_item_single_choice,
-                visibleGames.map { "${it.name}  •  ${it.category}" }
+                visibleGames.map {
+                    "${it.name}  •  ${it.category}"
+                }
             )
-            gameList.adapter = listAdapter
-            gameList.choiceMode = ListView.CHOICE_MODE_SINGLE
+
+            gameList.adapter = adapter
         }
 
         searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+
+            override fun beforeTextChanged(
+                s: CharSequence?,
+                start: Int,
+                count: Int,
+                after: Int
+            ) {}
+
+            override fun onTextChanged(
+                s: CharSequence?,
+                start: Int,
+                before: Int,
+                count: Int
+            ) {
                 refresh()
             }
+
             override fun afterTextChanged(s: Editable?) {}
         })
 
         categoryFilter.onItemSelectedListener =
             object : android.widget.AdapterView.OnItemSelectedListener {
-                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+
+                override fun onNothingSelected(
+                    parent: android.widget.AdapterView<*>?
+                ) {}
+
                 override fun onItemSelected(
                     parent: android.widget.AdapterView<*>?,
                     view: android.view.View?,
@@ -307,7 +385,10 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    // ADD CUSTOM GAME
+
     private fun showAddGameDialog() {
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(25, 10, 25, 10)
@@ -316,11 +397,17 @@ class MainActivity : Activity() {
         val nameInput = EditText(this).apply {
             hint = "Your game name"
         }
+
         val categoryInput = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                arrayOf("Mobile", "PC", "PC / Console", "All Platforms")
+                arrayOf(
+                    "Mobile",
+                    "PC",
+                    "PC / Console",
+                    "All Platforms"
+                )
             )
         }
 
@@ -331,27 +418,40 @@ class MainActivity : Activity() {
             .setTitle("Add your own game")
             .setView(layout)
             .setPositiveButton("SAVE") { _, _ ->
+
                 val name = nameInput.text.toString().trim()
+
                 if (name.isNotEmpty()) {
+
                     val game = GameItem(
                         name,
                         categoryInput.selectedItem.toString()
                     )
-                    if ((builtInGames + customGames).none {
+
+                    val exists = (builtInGames + customGames).any {
                         it.name.equals(name, ignoreCase = true)
-                    }) {
+                    }
+
+                    if (!exists) {
+
                         customGames.add(game)
                         saveCustomGames()
+
                         searchBox.setText("")
                         categoryFilter.setSelection(0)
+
+                        refreshGameList()
+
                         Toast.makeText(
-                            this, "Game saved to your library",
+                            this,
+                            "Game saved to your library",
                             Toast.LENGTH_SHORT
                         ).show()
-                        setupRefreshOnly()
+
                     } else {
                         Toast.makeText(
-                            this, "This game already exists",
+                            this,
+                            "This game already exists",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -361,44 +461,79 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun setupRefreshOnly() {
-        val query = searchBox.text.toString().trim().lowercase()
-        val category = categoryFilter.selectedItem.toString()
-        visibleGames = (builtInGames + customGames).filter {
-            it.name.lowercase().contains(query) &&
-            (category == "All Games" ||
-             category == "My Custom Games" && customGames.contains(it) ||
-             category == it.category)
+    private fun refreshGameList() {
+
+        val query = searchBox.text.toString()
+            .trim().lowercase()
+
+        val category = categoryFilter.selectedItem?.toString()
+            ?: "All Games"
+
+        visibleGames = (builtInGames + customGames).filter { game ->
+
+            val matchesSearch =
+                game.name.lowercase().contains(query)
+
+            val matchesCategory = when (category) {
+                "Mobile" -> game.category == "Mobile"
+                "PC" -> game.category == "PC"
+                "PC / Console" -> game.category == "PC / Console"
+                "All Platforms" -> game.category == "All Platforms"
+                "My Custom Games" -> customGames.contains(game)
+                else -> true
+            }
+
+            matchesSearch && matchesCategory
         }
-        listAdapter = ArrayAdapter(
+
+        gameList.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_list_item_single_choice,
-            visibleGames.map { "${it.name}  •  ${it.category}" }
+            visibleGames.map {
+                "${it.name}  •  ${it.category}"
+            }
         )
-        gameList.adapter = listAdapter
     }
+
+    // SAVE CUSTOM GAMES
 
     private fun saveCustomGames() {
-        val array = JSONArray()
-        customGames.forEach {
-            array.put(JSONObject().apply {
-                put("name", it.name)
-                put("category", it.category)
+
+        val array = org.json.JSONArray()
+
+        customGames.forEach { game ->
+
+            array.put(org.json.JSONObject().apply {
+                put("name", game.name)
+                put("category", game.category)
             })
         }
-        getSharedPreferences("rpc_library", MODE_PRIVATE)
-            .edit().putString("custom_games", array.toString()).apply()
+
+        getSharedPreferences(
+            "rpc_library",
+            MODE_PRIVATE
+        ).edit()
+            .putString("custom_games", array.toString())
+            .apply()
     }
 
+    // LOAD CUSTOM GAMES
+
     private fun loadCustomGames() {
+
         val saved = getSharedPreferences(
-            "rpc_library", MODE_PRIVATE
+            "rpc_library",
+            MODE_PRIVATE
         ).getString("custom_games", "[]") ?: "[]"
 
         try {
-            val array = JSONArray(saved)
+
+            val array = org.json.JSONArray(saved)
+
             for (i in 0 until array.length()) {
+
                 val item = array.getJSONObject(i)
+
                 customGames.add(
                     GameItem(
                         item.getString("name"),
@@ -406,15 +541,22 @@ class MainActivity : Activity() {
                     )
                 )
             }
-        } catch (_: Exception) {}
+
+        } catch (_: Exception) {
+        }
     }
 
+    // IMAGE GALLERY
+
     private fun chooseImage(small: Boolean) {
+
         selectingSmall = small
+
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
         }
+
         startActivityForResult(intent, 100)
     }
 
@@ -425,13 +567,18 @@ class MainActivity : Activity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+
         if (requestCode == 100 && resultCode == RESULT_OK) {
+
             val uri = data?.data ?: return
+
             try {
                 contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
 
             if (selectingSmall) {
                 smallImageUri = uri
