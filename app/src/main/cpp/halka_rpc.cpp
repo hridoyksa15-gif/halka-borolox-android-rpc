@@ -48,11 +48,7 @@ public:
         );
 
         if (result == JNI_EDETACHED) {
-            if (javaVm->functions->AttachCurrentThread(
-                    javaVm,
-                    reinterpret_cast<void**>(&env_),
-                    nullptr
-                ) == JNI_OK) {
+            if (javaVm->AttachCurrentThread(&env_, nullptr) == JNI_OK) {
                 attached_ = true;
             } else {
                 env_ = nullptr;
