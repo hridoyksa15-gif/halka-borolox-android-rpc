@@ -17,9 +17,10 @@ jobs:
       - name: Download Discord Social SDK
         run: |
           mkdir -p app/libs
-          curl -fL \
+          curl -fL --retry 3 \
             "https://github.com/hridoyksa15-gif/halka-borolox-android-rpc/releases/download/sdk-1.11/discord_partner_sdk.aar" \
             -o app/libs/discord_partner_sdk.aar
+          ls -lh app/libs/discord_partner_sdk.aar
 
       - name: Setup Java
         uses: actions/setup-java@v4
