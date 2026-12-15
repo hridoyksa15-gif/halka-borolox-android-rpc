@@ -23,6 +23,12 @@
 #define LOGE(...) \
     __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
+#define LOGW(...) \
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
+
+static constexpr char kExpectedRedirectUri[] =
+    "discord-1582520786910974155:/authorize/callback";
+
 static std::shared_ptr<discordpp::Client> discordClient;
 
 static std::atomic<bool> callbackRunning(false);
@@ -139,13 +145,29 @@ static void notifyAuthorizationError(const std::string& message) {
     );
 }
 
+static void logClientError(const char* operation,
+                           const discordpp::ClientResult& result) {
+    LOGE(
+        "%s failed (type=%d, code=%d): %s",
+        operation,
+        static_cast<int>(result.Type()),
+        result.ErrorCode(),
+        result.Error().c_str()
+    );
+}
+
 static void connectAuthenticatedClient(
     const std::shared_ptr<discordpp::Client>& client) {
     discordpp::Client* clientPointer = client.get();
     client->SetStatusChangedCallback(
         [clientPointer](discordpp::Client::Status status,
                         discordpp::Client::Error,
-                        int32_t) {
+                        int32_t errorDetail) {
+            LOGI(
+                "Discord SDK connection status changed to %d (detail=%d).",
+                static_cast<int>(status),
+                errorDetail
+            );
             if (status != discordpp::Client::Status::Ready) {
                 return;
             }
@@ -223,6 +245,18 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
     discordClient =
         std::make_shared<discordpp::Client>();
 
+    discordClient->AddLogCallback(
+        [](std::string message, discordpp::LoggingSeverity severity) {
+            if (severity == discordpp::LoggingSeverity::Error) {
+                LOGE("[Discord SDK] %s", message.c_str());
+            } else if (severity == discordpp::LoggingSeverity::Warning) {
+                LOGW("[Discord SDK] %s", message.c_str());
+            } else {
+                LOGI("[Discord SDK] %s", message.c_str());
+            }
+        },
+        discordpp::LoggingSeverity::Info
+    );
     discordClient->SetApplicationId(appId);
 
     callbackRunning = true;
@@ -239,6 +273,20 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
 
     LOGI("Discord RPC initialized");
 
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdateActivityReference(
+        JNIEnv* env,
+        jobject activity) {
+    std::lock_guard<std::mutex> lock(clientMutex);
+    if (discordClient == nullptr) {
+        return JNI_FALSE;
+    }
+
+    setActivityReference(env, activity);
     return JNI_TRUE;
 }
 
@@ -262,14 +310,27 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
     args.SetCodeChallenge(verifier->Challenge());
 
     auto client = discordClient;
+    LOGI(
+        "Submitting Discord OAuth authorization request for redirect URI %s.",
+        kExpectedRedirectUri
+    );
     client->Authorize(
         std::move(args),
         [client, verifier](discordpp::ClientResult result,
                            std::string code,
                            std::string redirectUri) {
             if (!result.Successful() || code.empty() || redirectUri.empty()) {
+                logClientError("Discord OAuth authorization", result);
                 notifyAuthorizationError("Discord authorization was not completed.");
                 return;
+            }
+
+            if (redirectUri != kExpectedRedirectUri) {
+                LOGW(
+                    "Discord returned an unexpected OAuth redirect URI; verify the registered URI."
+                );
+            } else {
+                LOGI("Discord returned the configured OAuth redirect URI.");
             }
 
             client->GetToken(
@@ -284,6 +345,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                          int32_t,
                          std::string) {
                     if (!tokenResult.Successful() || accessToken.empty()) {
+                        logClientError("Discord OAuth token exchange", tokenResult);
                         notifyAuthorizationError(
                             "Discord could not exchange the authorization code."
                         );
@@ -295,6 +357,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                         std::move(accessToken),
                         [client](discordpp::ClientResult updateResult) {
                             if (!updateResult.Successful()) {
+                                logClientError("Discord token update", updateResult);
                                 notifyAuthorizationError(
                                     "Discord could not set the authentication token."
                                 );

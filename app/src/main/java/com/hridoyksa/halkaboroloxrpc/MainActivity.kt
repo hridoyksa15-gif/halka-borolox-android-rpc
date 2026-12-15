@@ -137,6 +137,8 @@ class MainActivity : Activity() {
 
     private external fun nativeAuthorize(): Boolean
 
+    private external fun nativeUpdateActivityReference(): Boolean
+
     private external fun nativeUpdatePresence(
         game: String,
         details: String,
@@ -157,11 +159,20 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         DiscordSocialSdkInit.setEngineActivity(this)
+        Log.i("HalkaBoroloxRPC", "Discord Social SDK Android context initialized.")
 
         loadCustomGames()
         loadPresets()
         buildAppShell()
         showPage("Home")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        DiscordSocialSdkInit.setEngineActivity(this)
+        if (nativeUpdateActivityReference()) {
+            discordSdkStarted = true
+        }
     }
 
     private fun dp(value: Int): Int =
@@ -1429,7 +1440,10 @@ class MainActivity : Activity() {
         }
 
         if (authorizationStarted) {
-            toast("Continue in the Discord authorization page.")
+            Log.i(
+                "HalkaBoroloxRPC",
+                "Discord SDK accepted the authorization request; waiting for its callback."
+            )
         } else {
             discordLoginPending = false
             refreshConnectionPage()
@@ -1450,6 +1464,7 @@ class MainActivity : Activity() {
 
     fun onDiscordAuthError(message: String) {
         runOnUiThread {
+            Log.e("HalkaBoroloxRPC", "Discord authorization failed: $message")
             discordLoginPending = false
             discordReady = false
             discordUsername = null
@@ -1623,13 +1638,19 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (discordSdkStarted) {
+        if (discordSdkStarted && isFinishing) {
+            Log.i("HalkaBoroloxRPC", "Stopping Discord SDK as the activity is finishing.")
             try {
                 nativeStop()
             } catch (_: Exception) {
             }
             discordSdkStarted = false
             discordReady = false
+        } else if (discordSdkStarted) {
+            Log.i(
+                "HalkaBoroloxRPC",
+                "Keeping Discord SDK alive while the activity is being recreated or backgrounded."
+            )
         }
 
         super.onDestroy()
