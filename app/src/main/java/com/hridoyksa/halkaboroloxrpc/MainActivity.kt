@@ -3,24 +3,34 @@ package com.hridoyksa.halkaboroloxrpc
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class GameItem(val name: String, val category: String)
 
 class MainActivity : Activity() {
 
-    private val white = Color.WHITE
-    private val green = Color.rgb(65, 210, 135)
-    private val screenBackground = Color.rgb(19, 21, 33)
+    private val bg = Color.rgb(12, 16, 29)
+    private val cardBg = Color.rgb(23, 30, 48)
+    private val inputBg = Color.rgb(31, 40, 60)
+    private val white = Color.rgb(242, 246, 255)
+    private val muted = Color.rgb(155, 169, 190)
+    private val green = Color.rgb(55, 220, 155)
+    private val blue = Color.rgb(75, 145, 255)
 
+    private lateinit var root: LinearLayout
     private lateinit var gameName: EditText
     private lateinit var details: EditText
     private lateinit var state: EditText
@@ -34,11 +44,12 @@ class MainActivity : Activity() {
     private lateinit var smallPreview: ImageView
     private lateinit var searchBox: EditText
     private lateinit var categoryFilter: Spinner
-    private lateinit var gameList: ListView
+    private lateinit var gameRows: LinearLayout
 
     private var largeImageUri: Uri? = null
     private var smallImageUri: Uri? = null
     private var selectingSmall = false
+    private var selectedGame: String? = null
 
     private val builtInGames = listOf(
         GameItem("Grand Theft Auto V", "PC / Console"),
@@ -68,85 +79,228 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         loadCustomGames()
 
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 25, 22, 25)
-            setBackgroundColor(screenBackground)
+            setPadding(dp(18), dp(18), dp(18), dp(35))
+            setBackgroundColor(bg)
         }
 
         val scroll = ScrollView(this)
+        scroll.isFillViewport = true
         scroll.addView(root)
 
-        fun label(value: String) {
-            root.addView(TextView(this).apply {
-                text = value
-                textSize = 15f
-                setTextColor(white)
-                setPadding(0, 16, 0, 7)
-            })
+        buildHeader()
+        buildLibrary()
+        buildActivitySettings()
+        buildImageSettings()
+        buildControlSection()
+
+        setContentView(scroll)
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int = 16): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
         }
+    }
 
-        fun field(hintText: String, uri: Boolean = false): EditText {
-            return EditText(this).apply {
-                hint = hintText
-                setTextColor(white)
-                setHintTextColor(Color.LTGRAY)
-                textSize = 15f
-                setSingleLine(true)
-
-                if (uri) {
-                    inputType = InputType.TYPE_CLASS_TEXT or
-                        InputType.TYPE_TEXT_VARIATION_URI
-                }
-
-                setPadding(14, 8, 14, 8)
-                root.addView(this)
+    private fun addCard(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(16))
+            background = rounded(cardBg, 19)
+            elevation = dp(2).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(17)
             }
+            root.addView(this)
         }
+    }
 
-        fun button(value: String, action: () -> Unit) {
-            root.addView(Button(this).apply {
-                text = value
-                setOnClickListener { action() }
-            })
-        }
-
-        fun spinner(items: Array<String>): Spinner {
-            return Spinner(this).apply {
-                adapter = ArrayAdapter(
-                    this@MainActivity,
-                    android.R.layout.simple_spinner_dropdown_item,
-                    items
-                )
-                root.addView(this)
-            }
-        }
-
-        root.addView(TextView(this).apply {
-            text = "HALKA BOROLOX RPC"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(green)
-            setPadding(0, 5, 0, 5)
-        })
-
-        root.addView(TextView(this).apply {
-            text = "CUSTOM PRESENCE CONTROLLER"
+    private fun addLabel(parent: LinearLayout, text: String) {
+        parent.addView(TextView(this).apply {
+            this.text = text
             textSize = 12f
+            letterSpacing = 0.08f
+            setTextColor(muted)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(13), 0, dp(7))
+        })
+    }
+
+    private fun addText(
+        parent: LinearLayout,
+        text: String,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(null, Typeface.BOLD)
+            parent.addView(this)
+        }
+    }
+
+    private fun makeField(
+        parent: LinearLayout,
+        hintText: String
+    ): EditText {
+        return EditText(this).apply {
+            hint = hintText
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            singleLine = true
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(inputBg, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(49)
+            ).apply {
+                bottomMargin = dp(9)
+            }
+            parent.addView(this)
+        }
+    }
+
+    private fun makeButton(
+        parent: LinearLayout,
+        text: String,
+        color: Int = inputBg,
+        textColor: Int = white,
+        action: () -> Unit
+    ) {
+        val button = TextView(this).apply {
+            this.text = text
+            textSize = 14f
             gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
+            setTextColor(textColor)
+            setTypeface(null, Typeface.BOLD)
+            background = rounded(color, 13)
+            setPadding(dp(12), dp(15), dp(12), dp(15))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+        parent.addView(button, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dp(9)
+        })
+    }
+
+    private fun makeSpinner(
+        parent: LinearLayout,
+        values: Array<String>
+    ): Spinner {
+        val spinner = Spinner(this)
+
+        val adapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_spinner_item,
+            values
+        ) {
+            override fun getView(
+                position: Int,
+                convertView: View?,
+                parent: ViewGroup
+            ): View {
+                return spinnerText(values[position])
+            }
+
+            override fun getDropDownView(
+                position: Int,
+                convertView: View?,
+                parent: ViewGroup
+            ): View {
+                return spinnerText(values[position]).apply {
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    setBackgroundColor(cardBg)
+                }
+            }
+        }
+
+        spinner.adapter = adapter
+        spinner.background = rounded(inputBg, 12)
+        spinner.setPadding(dp(10), dp(3), dp(10), dp(3))
+
+        parent.addView(spinner, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(49)
+        ).apply {
+            bottomMargin = dp(10)
         })
 
-        // GAME LIBRARY
+        return spinner
+    }
 
-        label("🎮 GAME LIBRARY")
+    private fun spinnerText(value: String): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = 14f
+            setTextColor(white)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+    }
 
-        searchBox = field("Search any game")
+    private fun buildHeader() {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(15), 0, dp(24))
+        }
 
-        categoryFilter = spinner(arrayOf(
+        addText(header, "HALKA BOROLOX", 27f, green, true).gravity =
+            Gravity.CENTER
+
+        addText(header, "R P C", 23f, white, true).gravity =
+            Gravity.CENTER
+
+        addText(
+            header,
+            "CUSTOM PRESENCE CONTROLLER",
+            11f,
+            muted,
+            true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+
+        root.addView(header)
+    }
+
+    private fun buildLibrary() {
+        val card = addCard()
+
+        addText(card, "🎮  Game Library", 19f, white, true)
+        addText(
+            card,
+            "Choose a game or create your own collection",
+            12f,
+            muted
+        )
+
+        addLabel(card, "SEARCH YOUR GAME")
+        searchBox = makeField(card, "Search games...")
+
+        addLabel(card, "GAME CATEGORY")
+        categoryFilter = makeSpinner(card, arrayOf(
             "All Games",
             "Mobile",
             "PC",
@@ -155,43 +309,180 @@ class MainActivity : Activity() {
             "My Custom Games"
         ))
 
-        gameList = ListView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                300
-            )
-            setBackgroundColor(Color.rgb(30, 33, 48))
-            choiceMode = ListView.CHOICE_MODE_SINGLE
+        gameRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
+        card.addView(gameRows)
 
-        root.addView(gameList)
-
-        button("ADD MY OWN GAME") {
+        makeButton(card, "+  ADD YOUR OWN GAME", blue) {
             showAddGameDialog()
         }
 
-        button("USE SELECTED GAME") {
-            val position = gameList.checkedItemPosition
-
-            if (position >= 0 && position < visibleGames.size) {
-                gameName.setText(visibleGames[position].name)
-                status.text = "Selected: ${visibleGames[position].name}"
+        makeButton(card, "USE SELECTED GAME", green, Color.BLACK) {
+            val selected = selectedGame
+            if (selected != null) {
+                gameName.setText(selected)
             } else {
-                Toast.makeText(
-                    this,
-                    "Select a game first",
-                    Toast.LENGTH_SHORT
-                ).show()
+                toast("Please select a game first")
             }
         }
 
-        setupGameList()
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(
+                s: CharSequence?, start: Int, count: Int, after: Int
+            ) {}
 
-        // ACTIVITY SETTINGS
+            override fun onTextChanged(
+                s: CharSequence?, start: Int, before: Int, count: Int
+            ) {
+                refreshGameList()
+            }
 
-        label("ACTIVITY TYPE")
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
-        activityType = spinner(arrayOf(
+        categoryFilter.onItemSelectedListener =
+            object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(
+                    parent: android.widget.AdapterView<*>?
+                ) {}
+
+                override fun onItemSelected(
+                    parent: android.widget.AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    refreshGameList()
+                }
+            }
+
+        refreshGameList()
+    }
+
+    private fun refreshGameList() {
+        if (!::gameRows.isInitialized) return
+
+        val query = searchBox.text.toString().trim().lowercase()
+        val category = categoryFilter.selectedItem?.toString() ?: "All Games"
+
+        visibleGames = (builtInGames + customGames).filter { game ->
+            val searchMatch = game.name.lowercase().contains(query)
+
+            val categoryMatch = when (category) {
+                "Mobile" -> game.category == "Mobile"
+                "PC" -> game.category == "PC"
+                "PC / Console" -> game.category == "PC / Console"
+                "All Platforms" -> game.category == "All Platforms"
+                "My Custom Games" -> customGames.contains(game)
+                else -> true
+            }
+
+            searchMatch && categoryMatch
+        }
+
+        gameRows.removeAllViews()
+        selectedGame = null
+
+        if (visibleGames.isEmpty()) {
+            addText(
+                gameRows,
+                "No games found. Add your own game!",
+                13f,
+                muted
+            ).setPadding(0, dp(15), 0, dp(15))
+            return
+        }
+
+        visibleGames.forEach { game ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(13), dp(12), dp(13))
+                background = rounded(inputBg, 12)
+                isClickable = true
+                isFocusable = true
+            }
+
+            val icon = TextView(this).apply {
+                text = when (game.category) {
+                    "Mobile" -> "📱"
+                    "PC" -> "🖥️"
+                    else -> "🎮"
+                }
+                textSize = 20f
+            }
+            row.addView(icon)
+
+            val textColumn = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), 0, dp(5), 0)
+            }
+
+            textColumn.addView(TextView(this).apply {
+                text = game.name
+                textSize = 14f
+                setTextColor(white)
+                setTypeface(null, Typeface.BOLD)
+            })
+
+            textColumn.addView(TextView(this).apply {
+                text = game.category
+                textSize = 11f
+                setTextColor(muted)
+                setPadding(0, dp(3), 0, 0)
+            })
+
+            row.addView(textColumn, LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ))
+
+            val check = TextView(this).apply {
+                text = "○"
+                textSize = 23f
+                setTextColor(muted)
+            }
+            row.addView(check)
+
+            row.setOnClickListener {
+                selectedGame = game.name
+                gameName.setText(game.name)
+                refreshSelectionDisplay()
+            }
+
+            row.tag = game.name
+            gameRows.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(7)
+            })
+        }
+    }
+
+    private fun refreshSelectionDisplay() {
+        for (i in 0 until gameRows.childCount) {
+            val row = gameRows.getChildAt(i) as? LinearLayout ?: continue
+            val check = row.getChildAt(2) as? TextView ?: continue
+            val isSelected = row.tag == selectedGame
+
+            check.text = if (isSelected) "●" else "○"
+            check.setTextColor(if (isSelected) green else muted)
+
+            row.background = rounded(
+                if (isSelected) Color.rgb(28, 67, 64) else inputBg,
+                12
+            )
+        }
+    }
+
+    private fun buildActivitySettings() {
+        val card = addCard()
+
+        addText(card, "⚙  Activity Settings", 19f, white, true)
+
+        addLabel(card, "ACTIVITY TYPE")
+        activityType = makeSpinner(card, arrayOf(
             "Playing",
             "Listening",
             "Watching",
@@ -200,9 +491,8 @@ class MainActivity : Activity() {
             "Custom"
         ))
 
-        label("PLATFORM")
-
-        platform = spinner(arrayOf(
+        addLabel(card, "PLATFORM")
+        platform = makeSpinner(card, arrayOf(
             "PlayStation",
             "Xbox",
             "Steam",
@@ -212,69 +502,89 @@ class MainActivity : Activity() {
             "Custom"
         ))
 
-        customPlatform = field("Custom platform name")
+        customPlatform = makeField(card, "Custom platform name")
 
-        label("YOUR GAME / MUSIC / VIDEO NAME")
-        gameName = field("Write any name you want")
+        addLabel(card, "GAME / MUSIC / VIDEO NAME")
+        gameName = makeField(card, "Enter activity name")
 
-        label("DETAILS")
-        details = field("Example: Exploring the city")
+        addLabel(card, "DETAILS")
+        details = makeField(card, "Example: Exploring the city")
 
-        label("STATE")
-        state = field("Example: Playing with friends")
+        addLabel(card, "STATE")
+        state = makeField(card, "Example: Playing with friends")
+    }
 
-        // LARGE IMAGE
+    
+    private fun buildImageSettings() {
+        val card = addCard()
 
-        label("LARGE IMAGE")
+        addText(card, "🖼  Artwork & Images", 19f, white, true)
+        addText(
+            card,
+            "Personalize your activity with custom artwork",
+            12f,
+            muted
+        )
+
+        addLabel(card, "LARGE IMAGE")
 
         largePreview = ImageView(this).apply {
-            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(155)
+            )
             scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = LinearLayout.LayoutParams(190, 150)
-            setBackgroundColor(Color.DKGRAY)
+            background = rounded(inputBg, 14)
         }
+        card.addView(largePreview)
 
-        root.addView(largePreview)
-
-        button("CHOOSE LARGE IMAGE FROM GALLERY") {
+        makeButton(card, "CHOOSE LARGE IMAGE") {
             chooseImage(false)
         }
 
-        largeImageUrl = field("Paste large image URL", true)
+        largeImageUrl = makeField(card, "Or paste image URL")
 
-        // SMALL IMAGE
-
-        label("SMALL IMAGE / LOGO")
+        addLabel(card, "SMALL IMAGE / LOGO")
 
         smallPreview = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(90, 90)
+            layoutParams = LinearLayout.LayoutParams(dp(85), dp(85))
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.DKGRAY)
+            background = rounded(inputBg, 14)
         }
+        card.addView(smallPreview)
 
-        root.addView(smallPreview)
-
-        button("CHOOSE SMALL IMAGE FROM GALLERY") {
+        makeButton(card, "CHOOSE SMALL IMAGE") {
             chooseImage(true)
         }
 
-        smallImageUrl = field("Paste small image URL", true)
+        smallImageUrl = makeField(card, "Or paste small image URL")
+    }
 
-        // ACTIVITY CONTROL
+    private fun buildControlSection() {
+        val card = addCard()
 
-        label("ACTIVITY CONTROL")
+        addText(card, "🚀  Presence Control", 19f, white, true)
+        addText(
+            card,
+            "Preview your customized activity",
+            12f,
+            muted
+        )
 
         status = TextView(this).apply {
-            text = "Ready to customize your activity"
-            textSize = 15f
+            text = "●  Ready to customize"
+            textSize = 13f
             setTextColor(green)
-            setPadding(0, 20, 0, 20)
+            setPadding(dp(13), dp(15), dp(13), dp(15))
+            background = rounded(inputBg, 12)
         }
 
-        button("START PRESENCE PREVIEW") {
+        card.addView(status)
+
+        makeButton(card, "START PRESENCE PREVIEW", green, Color.BLACK) {
             if (gameName.text.isBlank()) {
                 gameName.error = "Enter your activity name"
-                return@button
+                return@makeButton
             }
 
             val selectedPlatform =
@@ -288,222 +598,115 @@ class MainActivity : Activity() {
                 }
 
             status.text =
-                "Preview: ${activityType.selectedItem} on $selectedPlatform\n" +
+                "●  Preview Active\n\n" +
+                "${activityType.selectedItem} on $selectedPlatform\n" +
                 "${gameName.text}\n" +
                 "${details.text}\n" +
                 "${state.text}"
         }
 
-        button("STOP PREVIEW") {
-            status.text = "Preview stopped"
+        makeButton(card, "STOP PREVIEW") {
+            status.text = "●  Preview stopped"
         }
 
-        root.addView(status)
-
-        setContentView(scroll)
-    }
-
-    // GAME LIST
-
-    private fun setupGameList() {
-
-        fun refresh() {
-            val query = searchBox.text.toString()
-                .trim().lowercase()
-
-            val category = categoryFilter.selectedItem?.toString()
-                ?: "All Games"
-
-            val allGames = builtInGames + customGames
-
-            visibleGames = allGames.filter { game ->
-
-                val matchesSearch =
-                    game.name.lowercase().contains(query)
-
-                val matchesCategory = when (category) {
-                    "Mobile" -> game.category == "Mobile"
-                    "PC" -> game.category == "PC"
-                    "PC / Console" -> game.category == "PC / Console"
-                    "All Platforms" -> game.category == "All Platforms"
-                    "My Custom Games" -> customGames.contains(game)
-                    else -> true
-                }
-
-                matchesSearch && matchesCategory
-            }
-
-            val adapter = ArrayAdapter(
-                this,
-                android.R.layout.simple_list_item_single_choice,
-                visibleGames.map {
-                    "${it.name}  •  ${it.category}"
-                }
-            )
-
-            gameList.adapter = adapter
+        addText(
+            card,
+            "HALKA BOROLOX RPC  •  VERSION 1.0",
+            10f,
+            muted
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
         }
-
-        searchBox.addTextChangedListener(object : TextWatcher {
-
-            override fun beforeTextChanged(
-                s: CharSequence?,
-                start: Int,
-                count: Int,
-                after: Int
-            ) {}
-
-            override fun onTextChanged(
-                s: CharSequence?,
-                start: Int,
-                before: Int,
-                count: Int
-            ) {
-                refresh()
-            }
-
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        categoryFilter.onItemSelectedListener =
-            object : android.widget.AdapterView.OnItemSelectedListener {
-
-                override fun onNothingSelected(
-                    parent: android.widget.AdapterView<*>?
-                ) {}
-
-                override fun onItemSelected(
-                    parent: android.widget.AdapterView<*>?,
-                    view: android.view.View?,
-                    position: Int,
-                    id: Long
-                ) {
-                    refresh()
-                }
-            }
-
-        refresh()
     }
-
-    // ADD CUSTOM GAME
 
     private fun showAddGameDialog() {
-
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(25, 10, 25, 10)
+            setPadding(dp(20), dp(10), dp(20), dp(5))
         }
 
         val nameInput = EditText(this).apply {
-            hint = "Your game name"
+            hint = "Enter your game name"
+            setTextColor(white)
+            setHintTextColor(muted)
         }
 
-        val categoryInput = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                arrayOf(
-                    "Mobile",
-                    "PC",
-                    "PC / Console",
-                    "All Platforms"
-                )
-            )
-        }
+        val categoryInput = Spinner(this)
+
+        val categories = arrayOf(
+            "Mobile",
+            "PC",
+            "PC / Console",
+            "All Platforms"
+        )
+
+        categoryInput.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
 
         layout.addView(nameInput)
         layout.addView(categoryInput)
 
-        AlertDialog.Builder(this)
-            .setTitle("Add your own game")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Add Custom Game")
             .setView(layout)
-            .setPositiveButton("SAVE") { _, _ ->
+            .setPositiveButton("SAVE", null)
+            .setNegativeButton("CANCEL", null)
+            .create()
 
-                val name = nameInput.text.toString().trim()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setTextColor(green)
 
-                if (name.isNotEmpty()) {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                .setTextColor(blue)
 
-                    val game = GameItem(
-                        name,
-                        categoryInput.selectedItem.toString()
-                    )
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val name = nameInput.text.toString().trim()
+
+                    if (name.isBlank()) {
+                        nameInput.error = "Enter a game name"
+                        return@setOnClickListener
+                    }
 
                     val exists = (builtInGames + customGames).any {
                         it.name.equals(name, ignoreCase = true)
                     }
 
-                    if (!exists) {
-
-                        customGames.add(game)
-                        saveCustomGames()
-
-                        searchBox.setText("")
-                        categoryFilter.setSelection(0)
-
-                        refreshGameList()
-
-                        Toast.makeText(
-                            this,
-                            "Game saved to your library",
-                            Toast.LENGTH_SHORT
-                        ).show()
-
-                    } else {
-                        Toast.makeText(
-                            this,
-                            "This game already exists",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                    if (exists) {
+                        nameInput.error = "Game already exists"
+                        return@setOnClickListener
                     }
+
+                    customGames.add(
+                        GameItem(
+                            name,
+                            categoryInput.selectedItem.toString()
+                        )
+                    )
+
+                    saveCustomGames()
+                    searchBox.setText("")
+                    categoryFilter.setSelection(0)
+                    refreshGameList()
+
+                    toast("Game added to your library")
+                    dialog.dismiss()
                 }
-            }
-            .setNegativeButton("CANCEL", null)
-            .show()
-    }
-
-    private fun refreshGameList() {
-
-        val query = searchBox.text.toString()
-            .trim().lowercase()
-
-        val category = categoryFilter.selectedItem?.toString()
-            ?: "All Games"
-
-        visibleGames = (builtInGames + customGames).filter { game ->
-
-            val matchesSearch =
-                game.name.lowercase().contains(query)
-
-            val matchesCategory = when (category) {
-                "Mobile" -> game.category == "Mobile"
-                "PC" -> game.category == "PC"
-                "PC / Console" -> game.category == "PC / Console"
-                "All Platforms" -> game.category == "All Platforms"
-                "My Custom Games" -> customGames.contains(game)
-                else -> true
-            }
-
-            matchesSearch && matchesCategory
         }
 
-        gameList.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_list_item_single_choice,
-            visibleGames.map {
-                "${it.name}  •  ${it.category}"
-            }
-        )
+        dialog.show()
     }
 
-    // SAVE CUSTOM GAMES
-
     private fun saveCustomGames() {
-
-        val array = org.json.JSONArray()
+        val array = JSONArray()
 
         customGames.forEach { game ->
-
-            array.put(org.json.JSONObject().apply {
+            array.put(JSONObject().apply {
                 put("name", game.name)
                 put("category", game.category)
             })
@@ -517,21 +720,16 @@ class MainActivity : Activity() {
             .apply()
     }
 
-    // LOAD CUSTOM GAMES
-
     private fun loadCustomGames() {
-
         val saved = getSharedPreferences(
             "rpc_library",
             MODE_PRIVATE
         ).getString("custom_games", "[]") ?: "[]"
 
         try {
-
-            val array = org.json.JSONArray(saved)
+            val array = JSONArray(saved)
 
             for (i in 0 until array.length()) {
-
                 val item = array.getJSONObject(i)
 
                 customGames.add(
@@ -541,20 +739,17 @@ class MainActivity : Activity() {
                     )
                 )
             }
-
         } catch (_: Exception) {
         }
     }
 
-    // IMAGE GALLERY
-
     private fun chooseImage(small: Boolean) {
-
         selectingSmall = small
 
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
         startActivityForResult(intent, 100)
@@ -569,7 +764,6 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == 100 && resultCode == RESULT_OK) {
-
             val uri = data?.data ?: return
 
             try {
@@ -589,4 +783,14 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun toast(message: String) {
+        Toast.makeText(
+            this,
+            message,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 }
+
+    
