@@ -39,4 +39,5 @@ android {
 
 dependencies {
     implementation(files("libs/discord_partner_sdk.aar"))
+    implementation("androidx.browser:browser:1.8.0")
 }

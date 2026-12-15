@@ -12,6 +12,8 @@
 #include <string>
 #include <cstdint>
 #include <mutex>
+#include <optional>
+#include <utility>
 
 #define LOG_TAG "HalkaBoroloxRPC"
 
@@ -28,14 +30,171 @@ static std::atomic<bool> callbackRunning(false);
 static std::thread callbackThread;
 
 static std::mutex clientMutex;
+static std::mutex activityMutex;
+static JavaVM* javaVm = nullptr;
+static jobject activityReference = nullptr;
+static std::atomic<bool> authorizationInProgress(false);
+
+class JniEnvironment {
+public:
+    JniEnvironment() {
+        if (javaVm == nullptr) {
+            return;
+        }
+
+        const jint result = javaVm->GetEnv(
+            reinterpret_cast<void**>(&env_),
+            JNI_VERSION_1_6
+        );
+
+        if (result == JNI_EDETACHED) {
+            if (javaVm->functions->AttachCurrentThread(
+                    javaVm,
+                    reinterpret_cast<void**>(&env_),
+                    nullptr
+                ) == JNI_OK) {
+                attached_ = true;
+            } else {
+                env_ = nullptr;
+            }
+        } else if (result != JNI_OK) {
+            env_ = nullptr;
+        }
+    }
+
+    ~JniEnvironment() {
+        if (attached_) {
+            javaVm->DetachCurrentThread();
+        }
+    }
+
+    JNIEnv* get() const { return env_; }
+
+private:
+    JNIEnv* env_ = nullptr;
+    bool attached_ = false;
+};
+
+static void setActivityReference(JNIEnv* env, jobject activity) {
+    jobject replacement = env->NewGlobalRef(activity);
+    std::lock_guard<std::mutex> lock(activityMutex);
+    if (activityReference != nullptr) {
+        env->DeleteGlobalRef(activityReference);
+    }
+    activityReference = replacement;
+}
+
+static void notifyActivity(const char* methodName, const char* signature,
+                           const std::string& first,
+                           const std::string& second = "",
+                           bool hasSecondArgument = false) {
+    JniEnvironment jni;
+    JNIEnv* env = jni.get();
+    if (env == nullptr) {
+        LOGE("Unable to attach callback thread to the JVM.");
+        return;
+    }
+
+    jobject activity = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(activityMutex);
+        if (activityReference != nullptr) {
+            activity = env->NewLocalRef(activityReference);
+        }
+    }
+    if (activity == nullptr) {
+        return;
+    }
+
+    jclass activityClass = env->GetObjectClass(activity);
+    jmethodID method = activityClass == nullptr
+        ? nullptr
+        : env->GetMethodID(activityClass, methodName, signature);
+    if (method == nullptr) {
+        LOGE("Missing Java callback: %s", methodName);
+    } else {
+        jstring firstValue = env->NewStringUTF(first.c_str());
+        if (hasSecondArgument) {
+            jstring secondValue = env->NewStringUTF(second.c_str());
+            env->CallVoidMethod(activity, method, firstValue, secondValue);
+            env->DeleteLocalRef(secondValue);
+        } else {
+            env->CallVoidMethod(activity, method, firstValue);
+        }
+        env->DeleteLocalRef(firstValue);
+        if (env->ExceptionCheck()) {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+        }
+    }
+
+    if (activityClass != nullptr) {
+        env->DeleteLocalRef(activityClass);
+    }
+    env->DeleteLocalRef(activity);
+}
+
+static void notifyAuthorizationError(const std::string& message) {
+    authorizationInProgress = false;
+    notifyActivity(
+        "onDiscordAuthError",
+        "(Ljava/lang/String;)V",
+        message
+    );
+}
+
+static void connectAuthenticatedClient(
+    const std::shared_ptr<discordpp::Client>& client) {
+    discordpp::Client* clientPointer = client.get();
+    client->SetStatusChangedCallback(
+        [clientPointer](discordpp::Client::Status status,
+                        discordpp::Client::Error,
+                        int32_t) {
+            if (status != discordpp::Client::Status::Ready) {
+                return;
+            }
+
+            const std::optional<discordpp::UserHandle> user =
+                clientPointer->GetCurrentUserV2();
+            if (!user.has_value()) {
+                notifyAuthorizationError(
+                    "Discord connected, but the authenticated profile was unavailable."
+                );
+                return;
+            }
+
+            const std::string username = user->Username();
+            const std::string avatarUrl = user->AvatarUrl(
+                discordpp::UserHandle::AvatarType::Png,
+                discordpp::UserHandle::AvatarType::Png
+            );
+            authorizationInProgress = false;
+            notifyActivity(
+                "onDiscordAuthenticated",
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                username,
+                avatarUrl,
+                true
+            );
+        }
+    );
+    client->Connect();
+}
+
+extern "C"
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    javaVm = vm;
+    return JNI_VERSION_1_6;
+}
 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         JNIEnv* env,
-        jobject,
+        jobject activity,
         jstring applicationId) {
 
+    setActivityReference(env, activity);
     std::lock_guard<std::mutex> lock(clientMutex);
 
     if (discordClient != nullptr) {
@@ -83,6 +242,75 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
     });
 
     LOGI("Discord RPC initialized");
+
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
+        JNIEnv*,
+        jobject) {
+    std::lock_guard<std::mutex> lock(clientMutex);
+
+    if (discordClient == nullptr || authorizationInProgress.exchange(true)) {
+        return JNI_FALSE;
+    }
+
+    auto verifier = std::make_shared<discordpp::AuthorizationCodeVerifier>(
+        discordClient->CreateAuthorizationCodeVerifier()
+    );
+    discordpp::AuthorizationArgs args;
+    args.SetClientId(discordClient->GetApplicationId());
+    args.SetScopes("identify openid sdk.social_layer_presence");
+    args.SetCodeChallenge(verifier->Challenge());
+
+    auto client = discordClient;
+    client->Authorize(
+        std::move(args),
+        [client, verifier](discordpp::ClientResult result,
+                           std::string code,
+                           std::string redirectUri) {
+            if (!result.Successful() || code.empty() || redirectUri.empty()) {
+                notifyAuthorizationError("Discord authorization was not completed.");
+                return;
+            }
+
+            client->GetToken(
+                client->GetApplicationId(),
+                code,
+                verifier->Verifier(),
+                redirectUri,
+                [client](discordpp::ClientResult tokenResult,
+                         std::string accessToken,
+                         std::string,
+                         discordpp::AuthorizationTokenType,
+                         int32_t,
+                         std::string) {
+                    if (!tokenResult.Successful() || accessToken.empty()) {
+                        notifyAuthorizationError(
+                            "Discord could not exchange the authorization code."
+                        );
+                        return;
+                    }
+
+                    client->UpdateToken(
+                        discordpp::AuthorizationTokenType::Bearer,
+                        std::move(accessToken),
+                        [client](discordpp::ClientResult updateResult) {
+                            if (!updateResult.Successful()) {
+                                notifyAuthorizationError(
+                                    "Discord could not set the authentication token."
+                                );
+                                return;
+                            }
+                            connectAuthenticatedClient(client);
+                        }
+                    );
+                }
+            );
+        }
+    );
 
     return JNI_TRUE;
 }
@@ -179,7 +407,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeClearPresence(
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStop(
-        JNIEnv*,
+        JNIEnv* env,
         jobject) {
 
     {
@@ -205,6 +433,15 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStop(
         discordClient.reset();
     }
 
+    {
+        std::lock_guard<std::mutex> lock(activityMutex);
+        if (activityReference != nullptr) {
+            env->DeleteGlobalRef(activityReference);
+            activityReference = nullptr;
+        }
+    }
+
+    authorizationInProgress = false;
     LOGI("Discord RPC stopped.");
 
     return JNI_TRUE;

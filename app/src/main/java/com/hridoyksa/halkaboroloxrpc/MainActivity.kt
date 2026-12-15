@@ -3,20 +3,27 @@ package com.hridoyksa.halkaboroloxrpc
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import android.util.Log
+import com.discord.socialsdk.DiscordSocialSdkInit
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class GameItem(
     val name: String,
@@ -61,8 +68,12 @@ class MainActivity : Activity() {
     private var selectedGame = ""
     private var currentPage = "Home"
 
-    private var discordApplicationId = ""
+    private val discordApplicationId = "1582520786910974155"
     private var discordReady = false
+    private var discordSdkStarted = false
+    private var discordLoginPending = false
+    private var discordUsername: String? = null
+    private var discordAvatarUrl: String? = null
 
     private val customGames = mutableListOf<GameItem>()
     private val presets = mutableListOf<JSONObject>()
@@ -124,6 +135,8 @@ class MainActivity : Activity() {
 
     private external fun nativeStart(applicationId: String): Boolean
 
+    private external fun nativeAuthorize(): Boolean
+
     private external fun nativeUpdatePresence(
         game: String,
         details: String,
@@ -143,9 +156,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        discordApplicationId = getSharedPreferences(
-            "halka_rpc_data", MODE_PRIVATE
-        ).getString("discord_application_id", "") ?: ""
+        DiscordSocialSdkInit.setEngineActivity(this)
 
         loadCustomGames()
         loadPresets()
@@ -571,6 +582,8 @@ class MainActivity : Activity() {
             R.drawable.ic_user, accent, 48
         )
         avatar.background = rounded(surfaceDark, 50)
+        avatar.clipToOutline = true
+        discordAvatarUrl?.let { loadDiscordAvatar(avatar, it) }
 
         profileRow.addView(
             avatar,
@@ -580,11 +593,15 @@ class MainActivity : Activity() {
         val profileInfo = vertical()
         profileInfo.setPadding(dp(13), 0, 0, 0)
         profileInfo.addView(
-            text("Discord Profile", 15f, white, true)
+            text(discordUsername ?: "Discord Profile", 15f, white, true)
         )
         profileInfo.addView(
             text(
-                if (discordReady) "RPC Initialized" else "Not connected",
+                when {
+                    discordReady -> "Authenticated with Discord"
+                    discordLoginPending -> "Waiting for Discord authorization"
+                    else -> "Not connected"
+                },
                 12f,
                 if (discordReady) green else muted
             )
@@ -597,9 +614,13 @@ class MainActivity : Activity() {
 
         profileRow.addView(
             text(
-                if (discordReady) "● READY" else "● OFFLINE",
+                if (discordReady) "● READY"
+                else if (discordLoginPending) "● WAITING"
+                else "● OFFLINE",
                 10f,
-                if (discordReady) green else yellow,
+                if (discordReady) green
+                else if (discordLoginPending) accent
+                else yellow,
                 true
             )
         )
@@ -611,8 +632,11 @@ class MainActivity : Activity() {
 
         discordButton(
             profileCard,
-            if (discordReady) "Discord RPC Ready"
-            else "Connect Discord"
+            when {
+                discordReady -> "Discord Connected"
+                discordLoginPending -> "Authorizing Discord..."
+                else -> "Login with Discord"
+            }
         ) {
             connectDiscord()
         }
@@ -1268,24 +1292,25 @@ class MainActivity : Activity() {
 
         discordCard.addView(
             text(
-                if (discordReady) "RPC initialized"
-                else "Not initialized",
+                when {
+                    discordReady -> "Authenticated as ${discordUsername ?: "Discord user"}"
+                    discordLoginPending -> "Waiting for Discord authorization"
+                    else -> "Not connected"
+                },
                 13f,
                 if (discordReady) green else muted
             )
         )
 
-        button(
-            discordCard,
-            "Set Discord Application ID",
-            accent
-        ) {
-            showApplicationIdDialog()
-        }
+        discordCard.addView(
+            text("Application ID: $discordApplicationId", 12f, muted)
+        )
 
         button(
             discordCard,
-            "Connect Discord",
+            if (discordReady) "Connected as ${discordUsername ?: "Discord user"}"
+            else if (discordLoginPending) "Authorizing Discord..."
+            else "Login with Discord",
             surfaceDark
         ) {
             connectDiscord()
@@ -1369,86 +1394,117 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun showApplicationIdDialog() {
-        val input = EditText(this).apply {
-            hint = "Discord Application ID"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setSingleLine(true)
-            setText(discordApplicationId)
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("Discord Application ID")
-            .setMessage(
-                "Enter your numeric Application ID from Discord Developer Portal."
-            )
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
-                val value = input.text.toString().trim()
-
-                if (value.length < 15 ||
-                    value.any { !it.isDigit() }
-                ) {
-                    toast("Enter a valid Application ID.")
-                } else {
-                    discordApplicationId = value
-
-                    getSharedPreferences(
-                        "halka_rpc_data", MODE_PRIVATE
-                    ).edit()
-                        .putString(
-                            "discord_application_id",
-                            value
-                        )
-                        .apply()
-
-                    toast("Application ID saved.")
-                    startDiscordRpc()
-                }
-            }
-            .show()
-    }
-
     private fun connectDiscord() {
-        try {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo("com.discord", 0)
-        } catch (_: Exception) {
-            toast("Install Discord and sign in first.")
-            return
-        }
-
         if (discordReady) {
-            toast("Discord RPC is already initialized.")
+            toast("Discord is connected as ${discordUsername ?: "your account"}.")
             return
         }
 
-        if (discordApplicationId.isBlank()) {
-            showApplicationIdDialog()
-        } else {
-            startDiscordRpc()
+        if (discordLoginPending) {
+            toast("Discord authorization is already in progress.")
+            return
         }
-    }
 
-    private fun startDiscordRpc() {
         val started = try {
             nativeStart(discordApplicationId)
         } catch (error: UnsatisfiedLinkError) {
-            toast("Native library could not load.")
-            false
-        } catch (_: Exception) {
+            Log.e("HalkaBoroloxRPC", "Discord SDK could not be initialized.", error)
+            toast("Discord SDK could not be initialized.")
             false
         }
 
-        if (started) {
-            discordReady = true
-            toast("Discord RPC initialized.")
-            showPage("Home")
-        } else {
-            discordReady = false
-            toast("RPC initialization failed. Check Application ID.")
+        if (!started) {
+            toast("Discord SDK initialization failed.")
+            return
         }
+
+        discordSdkStarted = true
+        discordLoginPending = true
+        refreshConnectionPage()
+        val authorizationStarted = try {
+            nativeAuthorize()
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e("HalkaBoroloxRPC", "Discord authorization could not be started.", error)
+            false
+        }
+
+        if (authorizationStarted) {
+            toast("Continue in the Discord authorization page.")
+        } else {
+            discordLoginPending = false
+            refreshConnectionPage()
+            toast("Discord authorization could not be started.")
+        }
+    }
+
+    fun onDiscordAuthenticated(username: String, avatarUrl: String) {
+        runOnUiThread {
+            discordLoginPending = false
+            discordReady = true
+            discordUsername = username
+            discordAvatarUrl = avatarUrl
+            refreshConnectionPage()
+            toast("Connected to Discord as $username.")
+        }
+    }
+
+    fun onDiscordAuthError(message: String) {
+        runOnUiThread {
+            discordLoginPending = false
+            discordReady = false
+            discordUsername = null
+            discordAvatarUrl = null
+            refreshConnectionPage()
+            toast(message)
+        }
+    }
+
+    private fun refreshConnectionPage() {
+        if (currentPage == "Home" || currentPage == "Settings") {
+            showPage(currentPage)
+        }
+    }
+
+    private fun loadDiscordAvatar(target: ImageView, avatarUrl: String) {
+        target.tag = avatarUrl
+        val imageReference = WeakReference(target)
+        Thread({
+            var connection: HttpURLConnection? = null
+            val bitmap = try {
+                val uri = Uri.parse(avatarUrl)
+                if (uri.scheme != "https" || uri.host != "cdn.discordapp.com") {
+                    throw IOException("Unexpected Discord avatar URL.")
+                }
+
+                connection = URL(avatarUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                connection.instanceFollowRedirects = false
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    throw IOException("Discord avatar request returned ${connection.responseCode}.")
+                }
+                connection.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            } catch (error: IOException) {
+                Log.w("HalkaBoroloxRPC", "Unable to load Discord avatar.", error)
+                null
+            } finally {
+                connection?.disconnect()
+            }
+
+            if (bitmap != null) {
+                runOnUiThread {
+                    val imageView = imageReference.get()
+                    if (!isFinishing && !isDestroyed &&
+                        imageView != null && imageView.tag == avatarUrl
+                    ) {
+                        imageView.setImageDrawable(BitmapDrawable(resources, bitmap))
+                        imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                    }
+                }
+            }
+        }, "discord-avatar-loader").start()
     }
 
     private fun publishPresence() {
@@ -1567,11 +1623,12 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (discordReady) {
+        if (discordSdkStarted) {
             try {
                 nativeStop()
             } catch (_: Exception) {
             }
+            discordSdkStarted = false
             discordReady = false
         }
 

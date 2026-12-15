@@ -1,2 +1,18 @@
 # halka-borolox-android-rpc
-My own native Android Discord Rich Presence application using Discord Social SDK.
+
+Native Android Discord Rich Presence application using Discord Social SDK 1.11.
+
+## Discord OAuth login
+
+The app uses application ID `1582520786910974155` and the SDK's Android authorization
+activity with redirect URI `discord-1582520786910974155:/authorize/callback`. Configure
+the application as a public OAuth client and register that redirect URI in the Discord
+Developer Portal. The app requests `identify` plus the SDK's presence scopes; no client
+secret is used or stored in the Android app.
+
+The authorization code flow uses the SDK's PKCE verifier and exchanges the code through
+`Client::GetToken`. Access tokens are kept in memory only, so users authorize again after
+the app process is restarted. On successful SDK connection, the profile card displays the
+authenticated Discord username and avatar. See the [Discord Social SDK getting-started
+guide](https://docs.discord.com/developers/discord-social-sdk/getting-started) and
+[OAuth2 documentation](https://discord.com/developers/docs/topics/oauth2).
