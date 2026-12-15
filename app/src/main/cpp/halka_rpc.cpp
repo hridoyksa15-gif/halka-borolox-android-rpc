@@ -1,5 +1,5 @@
-
 #define DISCORDPP_IMPLEMENTATION
+
 #include <discord_partner_sdk/discordpp.h>
 
 #include <jni.h>
@@ -10,15 +10,24 @@
 #include <atomic>
 #include <chrono>
 #include <string>
-#include <cstdlib>
+#include <cstdint>
+#include <mutex>
 
 #define LOG_TAG "HalkaBoroloxRPC"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+#define LOGI(...) \
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+
+#define LOGE(...) \
+    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static std::shared_ptr<discordpp::Client> discordClient;
+
 static std::atomic<bool> callbackRunning(false);
+
 static std::thread callbackThread;
+
+static std::mutex clientMutex;
 
 extern "C"
 JNIEXPORT jboolean JNICALL
@@ -27,28 +36,38 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         jobject,
         jstring applicationId) {
 
+    std::lock_guard<std::mutex> lock(clientMutex);
+
     if (discordClient != nullptr) {
         return JNI_TRUE;
     }
 
-    const char* appIdChars = env->GetStringUTFChars(applicationId, nullptr);
-    if (appIdChars == nullptr) {
+    const char* chars =
+        env->GetStringUTFChars(applicationId, nullptr);
+
+    if (chars == nullptr) {
         return JNI_FALSE;
     }
 
     uint64_t appId = 0;
 
     try {
-        appId = std::stoull(appIdChars);
+        appId = std::stoull(chars);
     } catch (...) {
-        env->ReleaseStringUTFChars(applicationId, appIdChars);
-        LOGE("Invalid Discord Application ID");
+        env->ReleaseStringUTFChars(applicationId, chars);
+        LOGE("Invalid Application ID");
         return JNI_FALSE;
     }
 
-    env->ReleaseStringUTFChars(applicationId, appIdChars);
+    env->ReleaseStringUTFChars(applicationId, chars);
 
-    discordClient = std::make_shared<discordpp::Client>();
+    if (appId == 0) {
+        return JNI_FALSE;
+    }
+
+    discordClient =
+        std::make_shared<discordpp::Client>();
+
     discordClient->SetApplicationId(appId);
 
     callbackRunning = true;
@@ -56,6 +75,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
     callbackThread = std::thread([]() {
         while (callbackRunning.load()) {
             discordpp::RunCallbacks();
+
             std::this_thread::sleep_for(
                 std::chrono::milliseconds(10)
             );
@@ -63,6 +83,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
     });
 
     LOGI("Discord RPC initialized");
+
     return JNI_TRUE;
 }
 
@@ -75,23 +96,51 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         jstring details,
         jstring state) {
 
+    std::lock_guard<std::mutex> lock(clientMutex);
+
     if (discordClient == nullptr) {
         return JNI_FALSE;
     }
 
-    const char* game = env->GetStringUTFChars(gameName, nullptr);
-    const char* detail = env->GetStringUTFChars(details, nullptr);
-    const char* currentState = env->GetStringUTFChars(state, nullptr);
+    const char* gameChars =
+        env->GetStringUTFChars(gameName, nullptr);
 
-    if (!game || !detail || !currentState) {
-        if (game) env->ReleaseStringUTFChars(gameName, game);
-        if (detail) env->ReleaseStringUTFChars(details, detail);
-        if (currentState) env->ReleaseStringUTFChars(state, currentState);
+    const char* detailChars =
+        env->GetStringUTFChars(details, nullptr);
+
+    const char* stateChars =
+        env->GetStringUTFChars(state, nullptr);
+
+    if (!gameChars || !detailChars || !stateChars) {
+        if (gameChars) {
+            env->ReleaseStringUTFChars(gameName, gameChars);
+        }
+
+        if (detailChars) {
+            env->ReleaseStringUTFChars(details, detailChars);
+        }
+
+        if (stateChars) {
+            env->ReleaseStringUTFChars(state, stateChars);
+        }
+
         return JNI_FALSE;
     }
 
+    std::string game(gameChars);
+    std::string detail(detailChars);
+    std::string currentState(stateChars);
+
+    env->ReleaseStringUTFChars(gameName, gameChars);
+    env->ReleaseStringUTFChars(details, detailChars);
+    env->ReleaseStringUTFChars(state, stateChars);
+
     discordpp::Activity activity;
-    activity.SetType(discordpp::ActivityTypes::Playing);
+
+    activity.SetType(
+        discordpp::ActivityTypes::Playing
+    );
+
     activity.SetName(game);
     activity.SetDetails(detail);
     activity.SetState(currentState);
@@ -100,16 +149,63 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         activity,
         [](discordpp::ClientResult result) {
             if (result.Successful()) {
-                LOGI("Rich Presence updated");
+                LOGI("Rich Presence updated.");
             } else {
-                LOGE("Rich Presence update failed");
+                LOGE("Rich Presence update failed.");
             }
         }
     );
 
-    env->ReleaseStringUTFChars(gameName, game);
-    env->ReleaseStringUTFChars(details, detail);
-    env->ReleaseStringUTFChars(state, currentState);
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeClearPresence(
+        JNIEnv*,
+        jobject) {
+
+    std::lock_guard<std::mutex> lock(clientMutex);
+
+    if (discordClient == nullptr) {
+        return JNI_FALSE;
+    }
+
+    discordClient->ClearRichPresence();
+
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStop(
+        JNIEnv*,
+        jobject) {
+
+    {
+        std::lock_guard<std::mutex> lock(clientMutex);
+
+        if (discordClient != nullptr) {
+            discordClient->ClearRichPresence();
+        }
+    }
+
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(100)
+    );
+
+    callbackRunning = false;
+
+    if (callbackThread.joinable()) {
+        callbackThread.join();
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(clientMutex);
+        discordClient.reset();
+    }
+
+    LOGI("Discord RPC stopped.");
 
     return JNI_TRUE;
 }
