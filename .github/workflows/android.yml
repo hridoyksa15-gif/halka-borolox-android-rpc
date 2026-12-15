@@ -15,26 +15,31 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download Discord Social SDK
+        env:
+          GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
+          set -e
+
           mkdir -p app/libs
 
           API="https://api.github.com/repos/hridoyksa15-gif/halka-borolox-android-rpc/releases/tags/sdk-1.11"
 
           curl -fsSL \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "$API" -o release.json
 
-          echo "Release assets:"
-          jq -r '.assets[] | [.name, .state, .browser_download_url] | @tsv' release.json
+          ASSET_ID=$(jq -r '.assets[] | select(.name=="discord_partner_sdk.aar") | .id' release.json)
 
-          ASSET_URL=$(jq -r '.assets[] | select(.name=="discord_partner_sdk.aar" and .state=="uploaded") | .browser_download_url' release.json)
-
-          if [ -z "$ASSET_URL" ]; then
-            echo "ERROR: discord_partner_sdk.aar not found in release"
+          if [ -z "$ASSET_ID" ] || [ "$ASSET_ID" = "null" ]; then
+            echo "Discord SDK asset not found"
             exit 1
           fi
 
-          curl -fL --retry 3 "$ASSET_URL" \
+          curl -fL --retry 3 \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/hridoyksa15-gif/halka-borolox-android-rpc/releases/assets/$ASSET_ID" \
             -o app/libs/discord_partner_sdk.aar
 
           ls -lh app/libs/discord_partner_sdk.aar
