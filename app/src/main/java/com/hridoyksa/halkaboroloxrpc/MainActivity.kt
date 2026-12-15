@@ -1,4 +1,3 @@
-
 package com.hridoyksa.halkaboroloxrpc
 
 import android.app.Activity
@@ -589,17 +588,27 @@ class MainActivity : Activity() {
             )
         }
 
-        val statusCard = card(content, 16)
+                val statusCard = card(content, 16)
         sectionTitle(statusCard, "Presence Status")
 
         statusCard.addView(
             text("Ready to create your gaming identity?", 14f, white)
         )
+
         statusCard.addView(
             text(
                 "Choose a game, customize your activity and save your favorite presets.",
                 12f,
                 muted
+            )
+        )
+
+        // Extra space above the button
+        statusCard.addView(
+            View(this),
+            LinearLayout.LayoutParams(
+                1,
+                dp(24)
             )
         )
 
