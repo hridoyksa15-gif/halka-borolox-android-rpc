@@ -1806,8 +1806,9 @@ fun onNativePresenceResult(result: String) {
 
             if (!wasAlreadyConnected) {
                 toast("Connected to Discord as ${discordDisplayName}.")
+             }
             }
-                }
+          }
 
     fun onDiscordAuthError(message: String) {
         runOnUiThread {
