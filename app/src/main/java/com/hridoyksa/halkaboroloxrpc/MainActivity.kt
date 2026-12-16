@@ -1900,6 +1900,7 @@ fun onNativePresenceResult(result: String) {
             return
         }
 
+        
         if (!::gameName.isInitialized) return
 
         val name = gameName.text.toString().trim()
@@ -1910,6 +1911,13 @@ fun onNativePresenceResult(result: String) {
         }
 
         val detailText = details.text.toString().trim()
+            .let { text ->
+                when {
+                    text.length < 2 -> "Playing"
+                    text.length > 128 -> text.take(128)
+                    else -> text
+                }
+            }
 
         val platformName =
             if (platform.selectedItem.toString() == "Custom") {
@@ -1940,12 +1948,14 @@ fun onNativePresenceResult(result: String) {
         } catch (_: Exception) {
             false
         }
+
         if (sent) {
             toast("Sending activity...")
         } else {
             toast("Presence update failed.")
         }
     }
+    
 
     private fun chooseImage(small: Boolean) {
         selectingSmall = small
