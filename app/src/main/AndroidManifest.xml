@@ -32,6 +32,20 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
+        <!-- Discord Keep Alive Service -->
+        <service
+            android:name=".DiscordKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Maintains Discord Rich Presence while the app is in the background." />
+
+        </service>
+
+        <!-- Main Activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -43,6 +57,7 @@
 
         </activity>
 
+        <!-- Discord Authentication -->
         <activity
             android:name="com.discord.socialsdk.AuthenticationActivity"
             android:exported="true">
