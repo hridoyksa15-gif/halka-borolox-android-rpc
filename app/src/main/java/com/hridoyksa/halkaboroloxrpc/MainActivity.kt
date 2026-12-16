@@ -1792,17 +1792,22 @@ fun onNativePresenceResult(result: String) {
         avatarUrl: String,
         userId: String
     ) {
-        runOnUiThread {
+                runOnUiThread {
+            val wasAlreadyConnected = discordReady
+
             discordLoginPending = false
             discordReady = true
             discordDisplayName = displayName.ifBlank { username }
             discordUsername = username
             discordAvatarUrl = avatarUrl
             discordUserId = userId
+
             refreshConnectionPage()
-            toast("Connected to Discord as ${discordDisplayName}.")
-        }
-    }
+
+            if (!wasAlreadyConnected) {
+                toast("Connected to Discord as ${discordDisplayName}.")
+            }
+                }
 
     fun onDiscordAuthError(message: String) {
         runOnUiThread {
