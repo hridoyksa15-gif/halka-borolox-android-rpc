@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -44,6 +45,28 @@ jobs:
 
           ls -lh app/libs/discord_partner_sdk.aar
 
+      - name: Inspect Discord SDK 1.11 token API
+        run: |
+          set -e
+
+          mkdir -p /tmp/discord-sdk-aar
+
+          unzip -q app/libs/discord_partner_sdk.aar -d /tmp/discord-sdk-aar
+
+          HEADER=$(find /tmp/discord-sdk-aar -name discordpp.h -print -quit)
+
+          if [ -z "$HEADER" ]; then
+            echo "discordpp.h not found"
+            find /tmp/discord-sdk-aar -type f | head -80
+            exit 1
+          fi
+
+          echo "Found header: $HEADER"
+
+          grep -n -E -B 5 -A 12 \
+            'RefreshToken|TokenExchangeCallback|SetTokenExpirationCallback|UpdateToken' \
+            "$HEADER" || true
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -74,3 +97,4 @@ jobs:
         with:
           name: Halka-Borolox-RPC-APK
           path: app/build/outputs/apk/debug/*.apk
+          
