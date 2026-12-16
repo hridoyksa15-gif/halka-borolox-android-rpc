@@ -10,10 +10,12 @@
 #include <atomic>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <sstream>
 #include <utility>
+#include <vector>
 
 #define LOG_TAG "HalkaBoroloxRPC"
 
@@ -83,10 +85,74 @@ static void setActivityReference(JNIEnv* env, jobject activity) {
     activityReference = replacement;
 }
 
+static jstring newJavaStringFromUtf8(JNIEnv* env, const std::string& value) {
+    std::vector<jchar> utf16;
+    utf16.reserve(value.size());
+    for (size_t index = 0; index < value.size();) {
+        const auto first = static_cast<unsigned char>(value[index]);
+        uint32_t codePoint;
+        size_t sequenceLength;
+        if (first <= 0x7f) {
+            codePoint = first;
+            sequenceLength = 1;
+        } else if (first >= 0xc2 && first <= 0xdf) {
+            codePoint = first & 0x1f;
+            sequenceLength = 2;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            codePoint = first & 0x0f;
+            sequenceLength = 3;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            codePoint = first & 0x07;
+            sequenceLength = 4;
+        } else {
+            LOGE("Discord SDK returned invalid UTF-8 for a Java callback.");
+            return nullptr;
+        }
+
+        if (index + sequenceLength > value.size()) {
+            LOGE("Discord SDK returned truncated UTF-8 for a Java callback.");
+            return nullptr;
+        }
+        for (size_t offset = 1; offset < sequenceLength; ++offset) {
+            const auto next = static_cast<unsigned char>(value[index + offset]);
+            if ((next & 0xc0) != 0x80) {
+                LOGE("Discord SDK returned invalid UTF-8 for a Java callback.");
+                return nullptr;
+            }
+            codePoint = (codePoint << 6) | (next & 0x3f);
+        }
+        if ((sequenceLength == 2 && codePoint < 0x80) ||
+            (sequenceLength == 3 && codePoint < 0x800) ||
+            (sequenceLength == 4 && codePoint < 0x10000) ||
+            (codePoint >= 0xd800 && codePoint <= 0xdfff) ||
+            codePoint > 0x10ffff) {
+            LOGE("Discord SDK returned non-canonical UTF-8 for a Java callback.");
+            return nullptr;
+        }
+
+        if (codePoint <= 0xffff) {
+            utf16.push_back(static_cast<jchar>(codePoint));
+        } else {
+            codePoint -= 0x10000;
+            utf16.push_back(static_cast<jchar>(0xd800 + (codePoint >> 10)));
+            utf16.push_back(static_cast<jchar>(0xdc00 + (codePoint & 0x3ff)));
+        }
+        index += sequenceLength;
+    }
+
+    if (utf16.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        LOGE("Discord SDK string is too long for a Java callback.");
+        return nullptr;
+    }
+    static constexpr jchar emptyString = 0;
+    return env->NewString(
+        utf16.empty() ? &emptyString : utf16.data(),
+        static_cast<jsize>(utf16.size())
+    );
+}
+
 static void notifyActivity(const char* methodName, const char* signature,
-                           const std::string& first,
-                           const std::string& second = "",
-                           bool hasSecondArgument = false) {
+                           const std::vector<std::string>& arguments) {
     JniEnvironment jni;
     JNIEnv* env = jni.get();
     if (env == nullptr) {
@@ -112,15 +178,39 @@ static void notifyActivity(const char* methodName, const char* signature,
     if (method == nullptr) {
         LOGE("Missing Java callback: %s", methodName);
     } else {
-        jstring firstValue = env->NewStringUTF(first.c_str());
-        if (hasSecondArgument) {
-            jstring secondValue = env->NewStringUTF(second.c_str());
-            env->CallVoidMethod(activity, method, firstValue, secondValue);
-            env->DeleteLocalRef(secondValue);
-        } else {
-            env->CallVoidMethod(activity, method, firstValue);
+        std::vector<jstring> values;
+        std::vector<jvalue> methodArguments(arguments.size());
+        values.reserve(arguments.size());
+        for (size_t index = 0; index < arguments.size(); ++index) {
+            jstring value = newJavaStringFromUtf8(env, arguments[index]);
+            if (value == nullptr || env->ExceptionCheck()) {
+                LOGE("Unable to convert callback argument %zu for %s.", index, methodName);
+                for (jstring existingValue : values) {
+                    if (existingValue != nullptr) {
+                        env->DeleteLocalRef(existingValue);
+                    }
+                }
+                if (env->ExceptionCheck()) {
+                    env->ExceptionDescribe();
+                    env->ExceptionClear();
+                }
+                env->DeleteLocalRef(activityClass);
+                env->DeleteLocalRef(activity);
+                return;
+            }
+            values.push_back(value);
+            methodArguments[index].l = value;
         }
-        env->DeleteLocalRef(firstValue);
+        env->CallVoidMethodA(
+            activity,
+            method,
+            methodArguments.empty() ? nullptr : methodArguments.data()
+        );
+        for (jstring value : values) {
+            if (value != nullptr) {
+                env->DeleteLocalRef(value);
+            }
+        }
         if (env->ExceptionCheck()) {
             env->ExceptionDescribe();
             env->ExceptionClear();
@@ -138,7 +228,7 @@ static void recordNativeDiagnostic(const char* message) {
     notifyActivity(
         "onNativeDiagnostic",
         "(Ljava/lang/String;)V",
-        message
+        {message}
     );
 }
 
@@ -169,7 +259,7 @@ static void notifyAuthorizationError(const std::string& message) {
     notifyActivity(
         "onDiscordAuthError",
         "(Ljava/lang/String;)V",
-        message
+        {message}
     );
 }
 
@@ -210,17 +300,20 @@ static void connectAuthenticatedClient(
             }
 
             const std::string username = user->Username();
+            const std::string globalName = user->GlobalName().value_or("");
+            const std::string displayName = globalName.empty()
+                ? user->DisplayName()
+                : globalName;
             const std::string avatarUrl = user->AvatarUrl(
                 discordpp::UserHandle::AvatarType::Png,
                 discordpp::UserHandle::AvatarType::Png
             );
+            const std::string userId = std::to_string(user->Id());
             authorizationInProgress = false;
             notifyActivity(
                 "onDiscordAuthenticated",
-                "(Ljava/lang/String;Ljava/lang/String;)V",
-                username,
-                avatarUrl,
-                true
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                {displayName, username, avatarUrl, userId}
             );
         }
     );

@@ -77,8 +77,10 @@ class MainActivity : Activity() {
     private var discordReady = false
     private var discordSdkStarted = false
     private var discordLoginPending = false
+    private var discordDisplayName: String? = null
     private var discordUsername: String? = null
     private var discordAvatarUrl: String? = null
+    private var discordUserId: String? = null
     private var firstCallbackPumpTick = true
     private var discordActivityLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private val discordCallbackHandler = Handler(Looper.getMainLooper())
@@ -707,63 +709,192 @@ class MainActivity : Activity() {
             )
         )
 
-        val profileCard = card(content, 17)
-        val profileRow = horizontal(profileCard)
+        val profileCard = vertical(content).apply {
+            background = rounded(surface, 20)
+            clipChildren = false
+            clipToOutline = true
+            setPadding(0, 0, 0, 0)
+            (layoutParams as LinearLayout.LayoutParams).apply {
+                bottomMargin = dp(15)
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
 
-        val avatar = imageIcon(
-            R.drawable.ic_user, accent, 48
+        val cover = FrameLayout(this).apply {
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(184)
+            )
+        }
+        val coverArt = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.rgb(45, 70, 130),
+                    Color.rgb(40, 45, 92),
+                    Color.rgb(105, 55, 119)
+                )
+            )
+        }
+        cover.addView(
+            coverArt,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(148),
+                Gravity.TOP
+            )
         )
-        avatar.background = rounded(surfaceDark, 50)
-        avatar.clipToOutline = true
-        discordAvatarUrl?.let { loadDiscordAvatar(avatar, it) }
+        listOf(
+            Triple(dp(195), dp(-42), Color.argb(38, 156, 190, 255)),
+            Triple(dp(135), dp(118), Color.argb(30, 238, 175, 255)),
+            Triple(dp(80), dp(215), Color.argb(32, 255, 255, 255))
+        ).forEach { (size, left, color) ->
+            val orb = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                }
+            }
+            cover.addView(
+                orb,
+                FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.START).apply {
+                    leftMargin = left
+                    topMargin = -size / 3
+                }
+            )
+        }
+        val coverShade = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.argb(115, 10, 13, 27), Color.TRANSPARENT)
+            )
+        }
+        cover.addView(
+            coverShade,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(148),
+                Gravity.TOP
+            )
+        )
 
-        profileRow.addView(
+        val avatarFrame = FrameLayout(this).apply {
+            background = rounded(Color.rgb(13, 17, 29), 50)
+            clipToOutline = true
+        }
+        val avatarInitial = text(
+            discordDisplayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "D",
+            32f,
+            white,
+            true
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        avatarFrame.addView(
+            avatarInitial,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val avatar = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = rounded(Color.rgb(13, 17, 29), 50)
+            clipToOutline = true
+            visibility = View.GONE
+        }
+        avatarFrame.addView(
             avatar,
-            LinearLayout.LayoutParams(dp(54), dp(54))
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        if (discordReady) {
+            discordAvatarUrl?.let {
+                loadDiscordAvatar(avatar, it) {
+                    avatar.visibility = View.VISIBLE
+                    avatarInitial.visibility = View.GONE
+                }
+            }
+        }
+        cover.addView(
+            avatarFrame,
+            FrameLayout.LayoutParams(dp(96), dp(96), Gravity.BOTTOM or Gravity.START).apply {
+                leftMargin = dp(18)
+                bottomMargin = -dp(28)
+            }
+        )
+        profileCard.addView(cover)
+
+        val profileDetails = vertical().apply {
+            setPadding(dp(18), dp(37), dp(18), dp(17))
+        }
+        profileCard.addView(
+            profileDetails,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val identityRow = horizontal(profileDetails)
+        identityRow.addView(
+            text(
+                if (discordReady) discordDisplayName ?: "Discord user"
+                else "Your Discord profile",
+                22f,
+                white,
+                true
+            ).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+            LinearLayout.LayoutParams(0, dp(32), 1f)
+        )
+        val status = when {
+            discordReady -> "READY"
+            discordLoginPending -> "WAITING"
+            else -> "OFFLINE"
+        }
+        val statusColor = when {
+            discordReady -> green
+            discordLoginPending -> accent
+            else -> yellow
+        }
+        identityRow.addView(
+            TextView(this).apply {
+                text = "● $status"
+                textSize = 10f
+                setTextColor(statusColor)
+                setTypeface(null, Typeface.BOLD)
+                background = rounded(Color.argb(32, Color.red(statusColor), Color.green(statusColor), Color.blue(statusColor)), 24)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+            }
         )
 
-        val profileInfo = vertical()
-        profileInfo.setPadding(dp(13), 0, 0, 0)
-        profileInfo.addView(
-            text(discordUsername ?: "Discord Profile", 15f, white, true)
-        )
-        profileInfo.addView(
+        profileDetails.addView(
             text(
-                when {
-                    discordReady -> "Authenticated with Discord"
-                    discordLoginPending -> "Waiting for Discord authorization"
-                    else -> "Not connected"
-                },
+                if (discordReady) "@${discordUsername ?: "unknown"}"
+                else if (discordLoginPending) "Waiting for Discord authorization"
+                else "Connect Discord to show your profile",
+                14f,
+                muted
+            ).apply {
+                setPadding(0, dp(1), 0, dp(12))
+            }
+        )
+        profileDetails.addView(
+            text(
+                if (discordReady) "Discord account connected"
+                else "Your avatar and profile name appear here after connecting.",
                 12f,
                 if (discordReady) green else muted
             )
         )
 
-        profileRow.addView(
-            profileInfo,
-            LinearLayout.LayoutParams(0, dp(58), 1f)
-        )
-
-        profileRow.addView(
-            text(
-                if (discordReady) "● READY"
-                else if (discordLoginPending) "● WAITING"
-                else "● OFFLINE",
-                10f,
-                if (discordReady) green
-                else if (discordLoginPending) accent
-                else yellow,
-                true
-            )
-        )
-
-        profileCard.addView(
-            View(this),
-            LinearLayout.LayoutParams(1, dp(23))
-        )
-
         discordButton(
-            profileCard,
+            profileDetails,
             when {
                 discordReady -> "Discord Connected"
                 discordLoginPending -> "Authorizing Discord..."
@@ -771,6 +902,11 @@ class MainActivity : Activity() {
             }
         ) {
             connectDiscord()
+        }
+        if (discordReady && !discordUserId.isNullOrBlank()) {
+            button(profileDetails, "Open Discord", surfaceDark) {
+                openDiscordProfile()
+            }
         }
 
         val quickCard = card(content, 15)
@@ -1640,14 +1776,21 @@ class MainActivity : Activity() {
         }
     }
 
-    fun onDiscordAuthenticated(username: String, avatarUrl: String) {
+    fun onDiscordAuthenticated(
+        displayName: String,
+        username: String,
+        avatarUrl: String,
+        userId: String
+    ) {
         runOnUiThread {
             discordLoginPending = false
             discordReady = true
+            discordDisplayName = displayName.ifBlank { username }
             discordUsername = username
             discordAvatarUrl = avatarUrl
+            discordUserId = userId
             refreshConnectionPage()
-            toast("Connected to Discord as $username.")
+            toast("Connected to Discord as ${discordDisplayName}.")
         }
     }
 
@@ -1656,8 +1799,10 @@ class MainActivity : Activity() {
             Log.e("HalkaBoroloxRPC", "Discord authorization failed: $message")
             discordLoginPending = false
             discordReady = false
+            discordDisplayName = null
             discordUsername = null
             discordAvatarUrl = null
+            discordUserId = null
             refreshConnectionPage()
             toast(message)
         }
@@ -1669,7 +1814,34 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadDiscordAvatar(target: ImageView, avatarUrl: String) {
+    private fun openDiscordProfile() {
+        val userId = discordUserId ?: return
+        val appIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("discord://-/users/$userId")
+        ).setPackage("com.discord")
+        try {
+            startActivity(appIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://discord.com/users/$userId")
+                    )
+                )
+            } catch (error: ActivityNotFoundException) {
+                Log.e("HalkaBoroloxRPC", "No app can open the Discord profile link.", error)
+                toast("Unable to open the Discord profile.")
+            }
+        }
+    }
+
+    private fun loadDiscordAvatar(
+        target: ImageView,
+        avatarUrl: String,
+        onLoaded: () -> Unit = {}
+    ) {
         target.tag = avatarUrl
         val imageReference = WeakReference(target)
         Thread({
@@ -1705,6 +1877,7 @@ class MainActivity : Activity() {
                     ) {
                         imageView.setImageDrawable(BitmapDrawable(resources, bitmap))
                         imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                        onLoaded()
                     }
                 }
             }
