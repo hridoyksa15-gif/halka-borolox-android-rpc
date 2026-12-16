@@ -642,17 +642,6 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         return JNI_FALSE;
     }
 
-    const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
-    const char* detailChars = env->GetStringUTFChars(details, nullptr);
-    const char* stateChars = env->GetStringUTFChars(state, nullptr);
-
-    if (!gameChars || !detailChars || !stateChars) {
-        if (gameChars) env->ReleaseStringUTFChars(gameName, gameChars);
-        if (detailChars) env->ReleaseStringUTFChars(details, detailChars);
-        if (stateChars) env->ReleaseStringUTFChars(state, stateChars);
-        return JNI_FALSE;
-    }
-
     std::string game(gameChars);
     std::string detail(detailChars);
     std::string currentState(stateChars);
