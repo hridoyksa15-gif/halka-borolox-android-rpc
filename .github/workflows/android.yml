@@ -90,7 +90,7 @@ jobs:
         run: gradle :app:dependencyInsight --dependency androidx.core:core --configuration debugRuntimeClasspath --no-daemon
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
