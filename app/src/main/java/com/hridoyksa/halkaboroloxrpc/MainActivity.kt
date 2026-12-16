@@ -216,6 +216,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (discordLoginPending) {
+            firstCallbackPumpTick = true
+            diagnosticStep("step=callback_pump.resumed_after_discord_authorization")
+        }
         diagnosticStep("step=activity.onResume phase=before_native_activity_reference")
         val activityReferenceUpdated = try {
             nativeUpdateActivityReference()

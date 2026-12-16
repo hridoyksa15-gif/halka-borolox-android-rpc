@@ -12,6 +12,7 @@
 #include <exception>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <utility>
 
 #define LOG_TAG "HalkaBoroloxRPC"
@@ -139,6 +140,28 @@ static void recordNativeDiagnostic(const char* message) {
         "(Ljava/lang/String;)V",
         message
     );
+}
+
+static std::string safeRedirectUriForLog(const std::string& redirectUri) {
+    const size_t queryStart = redirectUri.find('?');
+    if (queryStart == std::string::npos) {
+        return redirectUri;
+    }
+
+    return redirectUri.substr(0, queryStart) + "?[query redacted]";
+}
+
+static void logClientResult(
+        const char* step,
+        const discordpp::ClientResult& result) {
+    std::ostringstream message;
+    message << step
+            << " callback_invoked=true"
+            << " successful=" << (result.Successful() ? "true" : "false")
+            << " type=" << static_cast<int>(result.Type())
+            << " error_code=" << result.ErrorCode()
+            << " error=\"" << result.Error() << "\"";
+    recordNativeDiagnostic(message.str().c_str());
 }
 
 static void notifyAuthorizationError(const std::string& message) {
@@ -357,17 +380,37 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
     recordNativeDiagnostic("step=AuthorizationArgs.configure phase=after");
 
     auto client = discordClient;
-    LOGI(
-        "Submitting Discord OAuth authorization request for redirect URI %s.",
-        kExpectedRedirectUri
-    );
+    std::ostringstream authorizationRequest;
+    authorizationRequest << "step=authorization.request redirect_uri="
+                         << kExpectedRedirectUri;
+    recordNativeDiagnostic(authorizationRequest.str().c_str());
     recordNativeDiagnostic("step=discordClient.Authorize phase=before");
     client->Authorize(
         std::move(args),
         [client, verifier](discordpp::ClientResult result,
                            std::string code,
                            std::string redirectUri) {
-            if (!result.Successful() || code.empty() || redirectUri.empty()) {
+            logClientResult(
+                "step=discord_authorization",
+                result
+            );
+            std::ostringstream callbackData;
+            callbackData << "step=discord_authorization.callback_data"
+                         << " code_empty=" << (code.empty() ? "true" : "false")
+                         << " redirect_uri_empty=" << (redirectUri.empty() ? "true" : "false")
+                         << " redirect_uri=\""
+                         << safeRedirectUriForLog(redirectUri) << "\"";
+            recordNativeDiagnostic(callbackData.str().c_str());
+            const bool resultSuccessful = result.Successful();
+            const bool codeEmpty = code.empty();
+            const bool redirectUriEmpty = redirectUri.empty();
+            if (!resultSuccessful || codeEmpty || redirectUriEmpty) {
+                std::ostringstream condition;
+                condition << "step=discord_authorization.condition_failed"
+                          << " result_unsuccessful=" << (!resultSuccessful ? "true" : "false")
+                          << " code_empty=" << (codeEmpty ? "true" : "false")
+                          << " redirect_uri_empty=" << (redirectUriEmpty ? "true" : "false");
+                recordNativeDiagnostic(condition.str().c_str());
                 logClientError("Discord OAuth authorization", result);
                 notifyAuthorizationError("Discord authorization was not completed.");
                 return;
@@ -382,6 +425,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                 LOGI("Discord returned the configured OAuth redirect URI.");
             }
 
+            recordNativeDiagnostic("step=discord.GetToken phase=before");
             client->GetToken(
                 client->GetApplicationId(),
                 code,
@@ -393,7 +437,26 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                          discordpp::AuthorizationTokenType,
                          int32_t,
                          std::string) {
-                    if (!tokenResult.Successful() || accessToken.empty()) {
+                    logClientResult(
+                        "step=discord.GetToken",
+                        tokenResult
+                    );
+                    const bool tokenSuccessful = tokenResult.Successful();
+                    const bool accessTokenEmpty = accessToken.empty();
+                    std::ostringstream tokenData;
+                    tokenData << "step=discord.GetToken.callback_data"
+                              << " access_token_empty="
+                              << (accessTokenEmpty ? "true" : "false");
+                    recordNativeDiagnostic(tokenData.str().c_str());
+                    if (!tokenSuccessful || accessTokenEmpty) {
+                        std::ostringstream condition;
+                        condition << "step=discord.GetToken.condition_failed"
+                                  << " result_unsuccessful=" << (!tokenSuccessful ? "true" : "false")
+                                  << " access_token_empty="
+                                  << (accessTokenEmpty ? "true" : "false");
+                        recordNativeDiagnostic(condition.str().c_str());
+                    }
+                    if (!tokenSuccessful || accessTokenEmpty) {
                         logClientError("Discord OAuth token exchange", tokenResult);
                         notifyAuthorizationError(
                             "Discord could not exchange the authorization code."
@@ -401,10 +464,15 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                         return;
                     }
 
+                    recordNativeDiagnostic("step=discord.UpdateToken phase=before");
                     client->UpdateToken(
                         discordpp::AuthorizationTokenType::Bearer,
                         std::move(accessToken),
                         [client](discordpp::ClientResult updateResult) {
+                            logClientResult(
+                                "step=discord.UpdateToken",
+                                updateResult
+                            );
                             if (!updateResult.Successful()) {
                                 logClientError("Discord token update", updateResult);
                                 notifyAuthorizationError(
@@ -412,7 +480,9 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                                 );
                                 return;
                             }
+                            recordNativeDiagnostic("step=discord.Connect phase=before");
                             connectAuthenticatedClient(client);
+                            recordNativeDiagnostic("step=discord.Connect phase=after");
                         }
                     );
                 }
