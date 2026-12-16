@@ -177,6 +177,13 @@ class MainActivity : Activity() {
     private external fun nativeStart(applicationId: String): Boolean
 
     private external fun nativeAuthorize(): Boolean
+    
+        private external fun nativeRestoreSession(
+        accessToken: String,
+        refreshToken: String,
+        expiresAtMillis: Long,
+        tokenType: Int
+    ): Boolean
 
     private external fun nativeUpdateActivityReference(): Boolean
 
