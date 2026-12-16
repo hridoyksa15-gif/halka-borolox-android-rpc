@@ -2107,25 +2107,19 @@ fun onNativePresenceResult(result: String) {
         }
     }
 
+    
     override fun onDestroy() {
         discordCallbackHandler.removeCallbacks(discordCallbackPump)
+
         discordActivityLifecycleCallbacks?.let {
             application.unregisterActivityLifecycleCallbacks(it)
             discordActivityLifecycleCallbacks = null
         }
-        if (discordSdkStarted && isFinishing) {
-            Log.i("HalkaBoroloxRPC", "Stopping Discord SDK as the activity is finishing.")
-            try {
-                nativeStop()
-            } catch (error: Exception) {
-                Log.e("HalkaBoroloxRPC", "Discord SDK shutdown failed.", error)
-            }
-            discordSdkStarted = false
-            discordReady = false
-        } else if (discordSdkStarted) {
+
+        if (discordSdkStarted) {
             Log.i(
                 "HalkaBoroloxRPC",
-                "Keeping Discord SDK alive while the activity is being recreated or backgrounded."
+                "Keeping Discord SDK alive after MainActivity destruction."
             )
         }
 
