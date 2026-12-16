@@ -297,6 +297,16 @@ class MainActivity : Activity() {
     fun onNativeDiagnostic(message: String) {
         diagnosticStep(message)
     }
+    
+fun onNativePresenceResult(result: String) {
+    runOnUiThread {
+        if (result == "SUCCESS") {
+            toast("Discord activity updated.")
+        } else {
+            toast("Discord could not update activity.")
+        }
+    }
+}
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
@@ -1930,9 +1940,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             false
         }
-
         if (sent) {
-            toast("Presence update request sent.")
+            toast("Sending activity...")
         } else {
             toast("Presence update failed.")
         }
