@@ -16,6 +16,7 @@
 #include <sstream>
 #include <utility>
 #include <vector>
+#include <chrono>
 
 #define LOG_TAG "HalkaBoroloxRPC"
 
@@ -416,6 +417,159 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeRestoreSession(
+        JNIEnv* env,
+        jobject,
+        jstring accessTokenValue,
+        jstring refreshTokenValue,
+        jlong expiresAtMillis,
+        jint tokenTypeValue) {
+
+    std::shared_ptr<discordpp::Client> client;
+
+    {
+        std::lock_guard<std::mutex> lock(clientMutex);
+        client = discordClient;
+    }
+
+    if (client == nullptr ||
+        accessTokenValue == nullptr ||
+        refreshTokenValue == nullptr) {
+        LOGE("Session restore failed: invalid client or token.");
+        return JNI_FALSE;
+    }
+
+    const char* accessChars =
+        env->GetStringUTFChars(accessTokenValue, nullptr);
+
+    if (accessChars == nullptr) {
+        return JNI_FALSE;
+    }
+
+    const char* refreshChars =
+        env->GetStringUTFChars(refreshTokenValue, nullptr);
+
+    if (refreshChars == nullptr) {
+        env->ReleaseStringUTFChars(accessTokenValue, accessChars);
+        return JNI_FALSE;
+    }
+
+    std::string accessToken(accessChars);
+    std::string refreshToken(refreshChars);
+
+    env->ReleaseStringUTFChars(accessTokenValue, accessChars);
+    env->ReleaseStringUTFChars(refreshTokenValue, refreshChars);
+
+    if (accessToken.empty() || refreshToken.empty()) {
+        LOGE("Session restore failed: empty token.");
+        return JNI_FALSE;
+    }
+
+    authorizationInProgress = true;
+
+    auto updateAndConnect =
+        [client](std::string token,
+                 discordpp::AuthorizationTokenType tokenType) {
+
+        client->UpdateToken(
+            tokenType,
+            std::move(token),
+            [client](discordpp::ClientResult result) {
+                logClientResult("step=restore.UpdateToken", result);
+
+                if (!result.Successful()) {
+                    authorizationInProgress = false;
+                    logClientError("Session restore UpdateToken", result);
+                    notifyAuthorizationError(
+                        "Saved Discord session could not be restored."
+                    );
+                    return;
+                }
+
+                recordNativeDiagnostic(
+                    "step=restore.Connect phase=before"
+                );
+                connectAuthenticatedClient(client);
+                recordNativeDiagnostic(
+                    "step=restore.Connect phase=after"
+                );
+            }
+        );
+    };
+
+    const auto nowMillis =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()
+        ).count();
+
+    if (expiresAtMillis > nowMillis) {
+        recordNativeDiagnostic(
+            "step=restore.session using_saved_access_token"
+        );
+
+        updateAndConnect(
+            std::move(accessToken),
+            static_cast<discordpp::AuthorizationTokenType>(
+                tokenTypeValue
+            )
+        );
+    } else {
+        recordNativeDiagnostic(
+            "step=restore.session refreshing_expired_access_token"
+        );
+
+        client->RefreshToken(
+            client->GetApplicationId(),
+            refreshToken,
+            [client, updateAndConnect](
+                discordpp::ClientResult result,
+                std::string newAccessToken,
+                std::string newRefreshToken,
+                discordpp::AuthorizationTokenType newTokenType,
+                int32_t expiresIn,
+                std::string
+            ) {
+                logClientResult("step=restore.RefreshToken", result);
+
+                if (!result.Successful() ||
+                    newAccessToken.empty() ||
+                    newRefreshToken.empty()) {
+
+                    authorizationInProgress = false;
+                    logClientError("Session restore RefreshToken", result);
+
+                    notifyAuthorizationError(
+                        "Discord session expired. Please connect again."
+                    );
+                    return;
+                }
+
+                notifyActivity(
+                    "onDiscordTokensReceived",
+                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                    {
+                        newAccessToken,
+                        newRefreshToken,
+                        std::to_string(expiresIn),
+                        std::to_string(
+                            static_cast<int32_t>(newTokenType)
+                        )
+                    }
+                );
+
+                updateAndConnect(
+                    std::move(newAccessToken),
+                    newTokenType
+                );
+            }
+        );
+    }
+
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdateActivityReference(
         JNIEnv* env,
         jobject activity) {
@@ -535,7 +689,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                 LOGI("Discord returned the configured OAuth redirect URI.");
             }
 
-            recordNativeDiagnostic("step=discord.GetToken phase=before");
+                        recordNativeDiagnostic("step=discord.GetToken phase=before");
             client->GetToken(
                 client->GetApplicationId(),
                 code,
@@ -543,53 +697,87 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
                 redirectUri,
                 [client](discordpp::ClientResult tokenResult,
                          std::string accessToken,
-                         std::string,
-                         discordpp::AuthorizationTokenType,
-                         int32_t,
+                         std::string refreshToken,
+                         discordpp::AuthorizationTokenType tokenType,
+                         int32_t expiresIn,
                          std::string) {
                     logClientResult(
                         "step=discord.GetToken",
                         tokenResult
                     );
+
                     const bool tokenSuccessful = tokenResult.Successful();
                     const bool accessTokenEmpty = accessToken.empty();
+                    const bool refreshTokenEmpty = refreshToken.empty();
+
                     std::ostringstream tokenData;
                     tokenData << "step=discord.GetToken.callback_data"
                               << " access_token_empty="
-                              << (accessTokenEmpty ? "true" : "false");
+                              << (accessTokenEmpty ? "true" : "false")
+                              << " refresh_token_empty="
+                              << (refreshTokenEmpty ? "true" : "false")
+                              << " expires_in=" << expiresIn;
+
                     recordNativeDiagnostic(tokenData.str().c_str());
-                    if (!tokenSuccessful || accessTokenEmpty) {
+
+                    if (!tokenSuccessful || accessTokenEmpty ||
+                        refreshTokenEmpty) {
                         std::ostringstream condition;
                         condition << "step=discord.GetToken.condition_failed"
-                                  << " result_unsuccessful=" << (!tokenSuccessful ? "true" : "false")
+                                  << " result_unsuccessful="
+                                  << (!tokenSuccessful ? "true" : "false")
                                   << " access_token_empty="
-                                  << (accessTokenEmpty ? "true" : "false");
+                                  << (accessTokenEmpty ? "true" : "false")
+                                  << " refresh_token_empty="
+                                  << (refreshTokenEmpty ? "true" : "false");
+
                         recordNativeDiagnostic(condition.str().c_str());
-                    }
-                    if (!tokenSuccessful || accessTokenEmpty) {
-                        logClientError("Discord OAuth token exchange", tokenResult);
+
+                        logClientError(
+                            "Discord OAuth token exchange",
+                            tokenResult
+                        );
+
                         notifyAuthorizationError(
                             "Discord could not exchange the authorization code."
                         );
                         return;
                     }
 
+                    notifyActivity(
+                        "onDiscordTokensReceived",
+                        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                        {
+                            accessToken,
+                            refreshToken,
+                            std::to_string(expiresIn),
+                            std::to_string(static_cast<int32_t>(tokenType))
+                        }
+                    );
+
                     recordNativeDiagnostic("step=discord.UpdateToken phase=before");
+
                     client->UpdateToken(
-                        discordpp::AuthorizationTokenType::Bearer,
+                        tokenType,
                         std::move(accessToken),
                         [client](discordpp::ClientResult updateResult) {
                             logClientResult(
                                 "step=discord.UpdateToken",
                                 updateResult
                             );
+
                             if (!updateResult.Successful()) {
-                                logClientError("Discord token update", updateResult);
+                                logClientError(
+                                    "Discord token update",
+                                    updateResult
+                                );
+
                                 notifyAuthorizationError(
                                     "Discord could not set the authentication token."
                                 );
                                 return;
                             }
+
                             recordNativeDiagnostic("step=discord.Connect phase=before");
                             connectAuthenticatedClient(client);
                             recordNativeDiagnostic("step=discord.Connect phase=after");
@@ -599,6 +787,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
             );
         }
     );
+
     recordNativeDiagnostic("step=discordClient.Authorize phase=after");
 
     return JNI_TRUE;
