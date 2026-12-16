@@ -608,6 +608,38 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeRunCallbacks(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_DiscordKeepAliveService_nativeRunCallbacksService(
+        JNIEnv*,
+        jobject) {
+    try {
+        discordpp::RunCallbacks();
+        return JNI_TRUE;
+    } catch (const std::exception& error) {
+        LOGE("Service callback processing failed: %s", error.what());
+    } catch (...) {
+        LOGE("Service callback processing failed with an unknown exception.");
+    }
+
+    return JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_hridoyksa_halkaboroloxrpc_DiscordKeepAliveService_nativeClearPresenceService(
+        JNIEnv*,
+        jobject) {
+    std::lock_guard<std::mutex> lock(clientMutex);
+
+    if (discordClient == nullptr) {
+        return JNI_FALSE;
+    }
+
+    discordClient->ClearRichPresence();
+    return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
         JNIEnv*,
         jobject) try {
