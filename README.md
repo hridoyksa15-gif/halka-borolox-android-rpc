@@ -7,8 +7,11 @@ Native Android Discord Rich Presence application using Discord Social SDK 1.11.
 The app uses application ID `1582520786910974155` and the SDK's Android authorization
 activity with redirect URI `discord-1582520786910974155:/authorize/callback`. Configure
 the application as a public OAuth client and register that redirect URI in the Discord
-Developer Portal. The app requests `identify` plus the SDK's presence scopes; no client
-secret is used or stored in the Android app.
+Developer Portal. The app requests the SDK's `GetDefaultPresenceScopes()` set
+(`openid sdk.social_layer_presence`) for authentication and presence features. The SDK
+scope includes the user information needed for the profile card; the separate OAuth
+`identify` scope is not part of this Social SDK flow. No client secret is used or stored
+in the Android app.
 
 The authorization code flow uses the SDK's PKCE verifier and exchanges the code through
 `Client::GetToken`. Access tokens are kept in memory only, so users authorize again after

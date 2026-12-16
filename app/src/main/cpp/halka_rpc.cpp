@@ -375,7 +375,11 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
     recordNativeDiagnostic("step=AuthorizationArgs.configure phase=before");
     discordpp::AuthorizationArgs args;
     args.SetClientId(discordClient->GetApplicationId());
-    args.SetScopes("identify openid sdk.social_layer_presence");
+    const std::string scopes = discordpp::Client::GetDefaultPresenceScopes();
+    args.SetScopes(scopes);
+    std::ostringstream requestedScopes;
+    requestedScopes << "step=authorization.scopes requested=\"" << scopes << "\"";
+    recordNativeDiagnostic(requestedScopes.str().c_str());
     args.SetCodeChallenge(verifier->Challenge());
     recordNativeDiagnostic("step=AuthorizationArgs.configure phase=after");
 
