@@ -1762,9 +1762,40 @@ fun onNativePresenceResult(result: String) {
             return
         }
 
+        
         discordSdkStarted = true
         firstCallbackPumpTick = true
         startDiscordCallbackPump()
+
+        val savedTokens = DiscordTokenStore.load(applicationContext)
+
+        if (savedTokens != null) {
+            val restored = try {
+                nativeRestoreSession(
+                    savedTokens["access"] as String,
+                    savedTokens["refresh"] as String,
+                    savedTokens["expiry"] as Long,
+                    savedTokens["token_type"] as Int
+                )
+            } catch (error: Exception) {
+                Log.e(
+                    "HalkaBoroloxRPC",
+                    "Saved Discord session restore failed.",
+                    error
+                )
+                false
+            }
+
+            if (restored) {
+                discordLoginPending = true
+                refreshConnectionPage()
+                diagnosticStep("step=session_restore accepted=true")
+                return
+            }
+
+            diagnosticStep("step=session_restore accepted=false")
+        }
+
         discordLoginPending = true
         refreshConnectionPage()
         diagnosticStep("step=nativeAuthorize phase=before")
@@ -1792,6 +1823,7 @@ fun onNativePresenceResult(result: String) {
             toast("Discord authorization could not be started.")
         }
     }
+    
 
          fun onDiscordTokensReceived(
         accessToken: String,
