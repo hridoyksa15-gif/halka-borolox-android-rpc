@@ -2,6 +2,7 @@ package com.hridoyksa.halkaboroloxrpc
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Application
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -9,6 +10,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -76,16 +78,32 @@ class MainActivity : Activity() {
     private var discordLoginPending = false
     private var discordUsername: String? = null
     private var discordAvatarUrl: String? = null
+    private var firstCallbackPumpTick = true
+    private var discordActivityLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private val discordCallbackHandler = Handler(Looper.getMainLooper())
     private val discordCallbackPump = object : Runnable {
         override fun run() {
             if (!discordSdkStarted) return
 
+            if (firstCallbackPumpTick) {
+                Log.i("HalkaBoroloxRPC", "step=callback_pump.tick phase=before")
+            }
             val callbacksRan = try {
                 nativeRunCallbacks()
             } catch (error: UnsatisfiedLinkError) {
                 Log.e("HalkaBoroloxRPC", "Discord callback pump is unavailable.", error)
                 false
+            } catch (error: RuntimeException) {
+                Log.e("HalkaBoroloxRPC", "Discord callback pump threw an exception.", error)
+                false
+            }
+
+            if (firstCallbackPumpTick) {
+                Log.i(
+                    "HalkaBoroloxRPC",
+                    "step=callback_pump.tick phase=after result=$callbacksRan"
+                )
+                firstCallbackPumpTick = false
             }
 
             if (callbacksRan) {
@@ -181,8 +199,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        Log.i("HalkaBoroloxRPC", "step=sdk_context phase=before")
         DiscordSocialSdkInit.setEngineActivity(this)
-        Log.i("HalkaBoroloxRPC", "Discord Social SDK Android context initialized.")
+        Log.i("HalkaBoroloxRPC", "step=sdk_context phase=after")
+        registerDiscordActivityDiagnostics()
 
         loadCustomGames()
         loadPresets()
@@ -192,15 +212,72 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (nativeUpdateActivityReference()) {
+        Log.i("HalkaBoroloxRPC", "step=activity.onResume phase=before_native_activity_reference")
+        val activityReferenceUpdated = try {
+            nativeUpdateActivityReference()
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e("HalkaBoroloxRPC", "Could not update the Discord SDK Activity reference.", error)
+            false
+        } catch (error: RuntimeException) {
+            Log.e("HalkaBoroloxRPC", "Could not update the Discord SDK Activity reference.", error)
+            false
+        }
+        if (activityReferenceUpdated) {
             discordSdkStarted = true
             startDiscordCallbackPump()
         }
+        Log.i("HalkaBoroloxRPC", "step=activity.onResume phase=after_native_activity_reference")
+    }
+
+    private fun registerDiscordActivityDiagnostics() {
+        Log.i("HalkaBoroloxRPC", "step=auth_activity_monitor phase=before_register")
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            private fun logActivityStep(activity: Activity, event: String) {
+                if (activity.javaClass.name == "com.discord.socialsdk.AuthenticationActivity") {
+                    Log.i(
+                        "HalkaBoroloxRPC",
+                        "step=authentication_activity.$event activity=${activity.javaClass.name}"
+                    )
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, state: Bundle?) =
+                logActivityStep(activity, "created")
+
+            override fun onActivityStarted(activity: Activity) =
+                logActivityStep(activity, "started")
+
+            override fun onActivityResumed(activity: Activity) =
+                logActivityStep(activity, "resumed")
+
+            override fun onActivityPaused(activity: Activity) =
+                logActivityStep(activity, "paused")
+
+            override fun onActivityStopped(activity: Activity) =
+                logActivityStep(activity, "stopped")
+
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) =
+                logActivityStep(activity, "save_instance_state")
+
+            override fun onActivityDestroyed(activity: Activity) =
+                logActivityStep(activity, "destroyed")
+
+            override fun onActivityPreCreated(activity: Activity, state: Bundle?) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    logActivityStep(activity, "pre_created")
+                }
+            }
+        }
+        discordActivityLifecycleCallbacks = callbacks
+        application.registerActivityLifecycleCallbacks(callbacks)
+        Log.i("HalkaBoroloxRPC", "step=auth_activity_monitor phase=after_register")
     }
 
     private fun startDiscordCallbackPump() {
+        Log.i("HalkaBoroloxRPC", "step=callback_pump.start phase=before")
         discordCallbackHandler.removeCallbacks(discordCallbackPump)
-        discordCallbackHandler.post(discordCallbackPump)
+        val posted = discordCallbackHandler.post(discordCallbackPump)
+        Log.i("HalkaBoroloxRPC", "step=callback_pump.start phase=after posted=$posted")
     }
 
     private fun dp(value: Int): Int =
@@ -1444,13 +1521,19 @@ class MainActivity : Activity() {
             return
         }
 
+        Log.i("HalkaBoroloxRPC", "step=nativeStart phase=before app_id=$discordApplicationId")
         val started = try {
             nativeStart(discordApplicationId)
         } catch (error: UnsatisfiedLinkError) {
             Log.e("HalkaBoroloxRPC", "Discord SDK could not be initialized.", error)
             toast("Discord SDK could not be initialized.")
             false
+        } catch (error: RuntimeException) {
+            Log.e("HalkaBoroloxRPC", "Discord SDK initialization failed.", error)
+            toast("Discord SDK initialization failed.")
+            false
         }
+        Log.i("HalkaBoroloxRPC", "step=nativeStart phase=after result=$started")
 
         if (!started) {
             toast("Discord SDK initialization failed.")
@@ -1458,9 +1541,11 @@ class MainActivity : Activity() {
         }
 
         discordSdkStarted = true
+        firstCallbackPumpTick = true
         startDiscordCallbackPump()
         discordLoginPending = true
         refreshConnectionPage()
+        Log.i("HalkaBoroloxRPC", "step=nativeAuthorize phase=before")
         val authorizationStarted = try {
             nativeAuthorize()
         } catch (error: UnsatisfiedLinkError) {
@@ -1470,6 +1555,10 @@ class MainActivity : Activity() {
             Log.e("HalkaBoroloxRPC", "Discord authorization failed before launch.", error)
             false
         }
+        Log.i(
+            "HalkaBoroloxRPC",
+            "step=nativeAuthorize phase=after accepted=$authorizationStarted"
+        )
 
         if (authorizationStarted) {
             Log.i(
@@ -1671,11 +1760,16 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         discordCallbackHandler.removeCallbacks(discordCallbackPump)
+        discordActivityLifecycleCallbacks?.let {
+            application.unregisterActivityLifecycleCallbacks(it)
+            discordActivityLifecycleCallbacks = null
+        }
         if (discordSdkStarted && isFinishing) {
             Log.i("HalkaBoroloxRPC", "Stopping Discord SDK as the activity is finishing.")
             try {
                 nativeStop()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.e("HalkaBoroloxRPC", "Discord SDK shutdown failed.", error)
             }
             discordSdkStarted = false
             discordReady = false
