@@ -662,9 +662,12 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
 
     recordNativeDiagnostic("step=UpdateRichPresence calling_sdk");
 
+
     discordClient->UpdateRichPresence(
         activity,
         [](discordpp::ClientResult result) {
+            logClientResult("step=UpdateRichPresence", result);
+
             if (result.Successful()) {
                 LOGI("Rich Presence confirmed successful by Discord SDK.");
                 recordNativeDiagnostic("step=UpdateRichPresence result=SUCCESS");
@@ -686,6 +689,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     );
 
     recordNativeDiagnostic("step=UpdateRichPresence sdk_call_returned");
+    
 
     return JNI_TRUE;
 }
