@@ -276,6 +276,9 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         LOGE("step=application_id.parse phase=failed reason=zero_id");
         return JNI_FALSE;
     }
+    std::ostringstream applicationIdDiagnostic;
+    applicationIdDiagnostic << "step=application_id.parse value=" << appId;
+    recordNativeDiagnostic(applicationIdDiagnostic.str().c_str());
     recordNativeDiagnostic("step=application_id.parse phase=after");
 
     recordNativeDiagnostic("step=discord_client.create phase=before");
@@ -300,7 +303,12 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
 
     recordNativeDiagnostic("step=discord_client.SetApplicationId phase=before");
     discordClient->SetApplicationId(appId);
-    recordNativeDiagnostic("step=discord_client.SetApplicationId phase=after");
+    const uint64_t clientApplicationId = discordClient->GetApplicationId();
+    std::ostringstream clientApplicationIdDiagnostic;
+    clientApplicationIdDiagnostic
+        << "step=discord_client.SetApplicationId phase=after client_id="
+        << clientApplicationId;
+    recordNativeDiagnostic(clientApplicationIdDiagnostic.str().c_str());
 
     LOGI("Discord RPC initialized");
 
@@ -374,11 +382,16 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
 
     recordNativeDiagnostic("step=AuthorizationArgs.configure phase=before");
     discordpp::AuthorizationArgs args;
-    args.SetClientId(discordClient->GetApplicationId());
+    const uint64_t authorizationClientId = discordClient->GetApplicationId();
+    args.SetClientId(authorizationClientId);
     const std::string scopes = discordpp::Client::GetDefaultPresenceScopes();
     args.SetScopes(scopes);
     std::ostringstream requestedScopes;
-    requestedScopes << "step=authorization.scopes requested=\"" << scopes << "\"";
+    requestedScopes << "step=authorization.args"
+                    << " client_id=" << authorizationClientId
+                    << " scopes=\"" << scopes << "\""
+                    << " integration_type=unset"
+                    << " pkce_challenge_set=true";
     recordNativeDiagnostic(requestedScopes.str().c_str());
     args.SetCodeChallenge(verifier->Challenge());
     recordNativeDiagnostic("step=AuthorizationArgs.configure phase=after");
