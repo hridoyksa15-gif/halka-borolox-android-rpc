@@ -289,12 +289,37 @@ class MainActivity : Activity() {
         diagnosticStep("step=auth_activity_monitor phase=after_register")
     }
 
-    private fun startDiscordCallbackPump() {
-        diagnosticStep("step=callback_pump.start phase=before")
+    
+private fun startDiscordCallbackPump() {
+    diagnosticStep("step=callback_pump.start_service phase=before")
+
+    try {
+        val serviceIntent = Intent(
+            this,
+            DiscordKeepAliveService::class.java
+        ).apply {
+            action = DiscordKeepAliveService.ACTION_START
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+
         discordCallbackHandler.removeCallbacks(discordCallbackPump)
-        val posted = discordCallbackHandler.post(discordCallbackPump)
-        diagnosticStep("step=callback_pump.start phase=after posted=$posted")
+
+        diagnosticStep("step=callback_pump.start_service phase=after")
+    } catch (error: Exception) {
+        Log.e(
+            "HalkaBoroloxRPC",
+            "Could not start Discord keep-alive service.",
+            error
+        )
+        diagnosticStep("step=callback_pump.start_service failed")
     }
+}
+
 
     private fun diagnosticStep(message: String) {
         Log.i("HalkaBoroloxRPC", message)
