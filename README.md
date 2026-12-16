@@ -16,3 +16,13 @@ the app process is restarted. On successful SDK connection, the profile card dis
 authenticated Discord username and avatar. See the [Discord Social SDK getting-started
 guide](https://docs.discord.com/developers/discord-social-sdk/getting-started) and
 [OAuth2 documentation](https://discord.com/developers/docs/topics/oauth2).
+
+## Sharing crash diagnostics
+
+After reopening the app following a crash, open **Settings > Crash Diagnostics > Share
+diagnostic report** and choose a messaging or email app. The report is stored privately
+on-device and is shared only after you select a destination. Text diagnostics redact
+OAuth tokens and authorization codes. On Android 11 and newer, Android may provide the
+previous process exit reason; Android 12 and newer may also provide a native tombstone.
+Native tombstones are system-owned and may be unavailable, and an included tombstone is
+binary diagnostic data that is not redacted.

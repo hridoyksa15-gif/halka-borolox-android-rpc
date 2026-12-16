@@ -132,6 +132,15 @@ static void notifyActivity(const char* methodName, const char* signature,
     env->DeleteLocalRef(activity);
 }
 
+static void recordNativeDiagnostic(const char* message) {
+    LOGI("%s", message);
+    notifyActivity(
+        "onNativeDiagnostic",
+        "(Ljava/lang/String;)V",
+        message
+    );
+}
+
 static void notifyAuthorizationError(const std::string& message) {
     authorizationInProgress = false;
     notifyActivity(
@@ -209,17 +218,17 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         jstring applicationId) try {
 
     LOGI("step=nativeStart phase=entered");
-    LOGI("step=activity_global_ref phase=before");
+    recordNativeDiagnostic("step=activity_global_ref phase=before");
     setActivityReference(env, activity);
-    LOGI("step=activity_global_ref phase=after");
+    recordNativeDiagnostic("step=activity_global_ref phase=after");
     std::lock_guard<std::mutex> lock(clientMutex);
 
     if (discordClient != nullptr) {
-        LOGI("step=nativeStart phase=after_existing_client");
+        recordNativeDiagnostic("step=nativeStart phase=after_existing_client");
         return JNI_TRUE;
     }
 
-    LOGI("step=application_id.parse phase=before");
+    recordNativeDiagnostic("step=application_id.parse phase=before");
     const char* chars =
         env->GetStringUTFChars(applicationId, nullptr);
 
@@ -244,14 +253,14 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         LOGE("step=application_id.parse phase=failed reason=zero_id");
         return JNI_FALSE;
     }
-    LOGI("step=application_id.parse phase=after");
+    recordNativeDiagnostic("step=application_id.parse phase=after");
 
-    LOGI("step=discord_client.create phase=before");
+    recordNativeDiagnostic("step=discord_client.create phase=before");
     discordClient =
         std::make_shared<discordpp::Client>();
-    LOGI("step=discord_client.create phase=after");
+    recordNativeDiagnostic("step=discord_client.create phase=after");
 
-    LOGI("step=discord_client.AddLogCallback phase=before");
+    recordNativeDiagnostic("step=discord_client.AddLogCallback phase=before");
     discordClient->AddLogCallback(
         [](std::string message, discordpp::LoggingSeverity severity) {
             if (severity == discordpp::LoggingSeverity::Error) {
@@ -264,12 +273,11 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeStart(
         },
         discordpp::LoggingSeverity::Info
     );
-    LOGI("step=discord_client.AddLogCallback phase=after");
+    recordNativeDiagnostic("step=discord_client.AddLogCallback phase=after");
 
-    LOGI("step=discord_client.SetApplicationId phase=before app_id=%llu",
-         static_cast<unsigned long long>(appId));
+    recordNativeDiagnostic("step=discord_client.SetApplicationId phase=before");
     discordClient->SetApplicationId(appId);
-    LOGI("step=discord_client.SetApplicationId phase=after");
+    recordNativeDiagnostic("step=discord_client.SetApplicationId phase=after");
 
     LOGI("Discord RPC initialized");
 
@@ -303,12 +311,12 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeRunCallbacks(
         jobject) {
     const bool logTick = firstCallbackPumpTick.exchange(false);
     if (logTick) {
-        LOGI("step=nativeRunCallbacks phase=before");
+        recordNativeDiagnostic("step=nativeRunCallbacks phase=before");
     }
     try {
         discordpp::RunCallbacks();
         if (logTick) {
-            LOGI("step=nativeRunCallbacks phase=after");
+            recordNativeDiagnostic("step=nativeRunCallbacks phase=after");
         }
         return JNI_TRUE;
     } catch (const std::exception& error) {
@@ -325,34 +333,35 @@ JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
         JNIEnv*,
         jobject) try {
-    LOGI("step=nativeAuthorize phase=entered");
+    recordNativeDiagnostic("step=nativeAuthorize phase=entered");
     std::lock_guard<std::mutex> lock(clientMutex);
 
     if (discordClient == nullptr || authorizationInProgress.exchange(true)) {
-        LOGE("step=nativeAuthorize phase=refused reason=no_client_or_auth_in_progress");
+        recordNativeDiagnostic(
+            "step=nativeAuthorize phase=refused reason=no_client_or_auth_in_progress"
+        );
         return JNI_FALSE;
     }
 
-    LOGI("step=CreateAuthorizationCodeVerifier phase=before");
+    recordNativeDiagnostic("step=CreateAuthorizationCodeVerifier phase=before");
     auto verifier = std::make_shared<discordpp::AuthorizationCodeVerifier>(
         discordClient->CreateAuthorizationCodeVerifier()
     );
-    LOGI("step=CreateAuthorizationCodeVerifier phase=after");
+    recordNativeDiagnostic("step=CreateAuthorizationCodeVerifier phase=after");
 
-    LOGI("step=AuthorizationArgs.configure phase=before");
+    recordNativeDiagnostic("step=AuthorizationArgs.configure phase=before");
     discordpp::AuthorizationArgs args;
     args.SetClientId(discordClient->GetApplicationId());
     args.SetScopes("identify openid sdk.social_layer_presence");
     args.SetCodeChallenge(verifier->Challenge());
-    LOGI("step=AuthorizationArgs.configure phase=after redirect_uri=%s",
-         kExpectedRedirectUri);
+    recordNativeDiagnostic("step=AuthorizationArgs.configure phase=after");
 
     auto client = discordClient;
     LOGI(
         "Submitting Discord OAuth authorization request for redirect URI %s.",
         kExpectedRedirectUri
     );
-    LOGI("step=discordClient.Authorize phase=before");
+    recordNativeDiagnostic("step=discordClient.Authorize phase=before");
     client->Authorize(
         std::move(args),
         [client, verifier](discordpp::ClientResult result,
@@ -410,7 +419,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
             );
         }
     );
-    LOGI("step=discordClient.Authorize phase=after");
+    recordNativeDiagnostic("step=discordClient.Authorize phase=after");
 
     return JNI_TRUE;
 } catch (const std::exception& error) {

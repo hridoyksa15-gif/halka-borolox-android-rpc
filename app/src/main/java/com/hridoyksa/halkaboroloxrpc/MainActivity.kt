@@ -3,6 +3,7 @@ package com.hridoyksa.halkaboroloxrpc
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -86,7 +87,7 @@ class MainActivity : Activity() {
             if (!discordSdkStarted) return
 
             if (firstCallbackPumpTick) {
-                Log.i("HalkaBoroloxRPC", "step=callback_pump.tick phase=before")
+                diagnosticStep("step=callback_pump.tick phase=before")
             }
             val callbacksRan = try {
                 nativeRunCallbacks()
@@ -99,8 +100,7 @@ class MainActivity : Activity() {
             }
 
             if (firstCallbackPumpTick) {
-                Log.i(
-                    "HalkaBoroloxRPC",
+                diagnosticStep(
                     "step=callback_pump.tick phase=after result=$callbacksRan"
                 )
                 firstCallbackPumpTick = false
@@ -199,9 +199,13 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        Log.i("HalkaBoroloxRPC", "step=sdk_context phase=before")
+        CrashDiagnostics.install(this)
+        CrashDiagnostics.capturePreviousExit(this)
+        diagnosticStep("app.onCreate diagnostics initialized")
+
+        diagnosticStep("step=sdk_context phase=before")
         DiscordSocialSdkInit.setEngineActivity(this)
-        Log.i("HalkaBoroloxRPC", "step=sdk_context phase=after")
+        diagnosticStep("step=sdk_context phase=after")
         registerDiscordActivityDiagnostics()
 
         loadCustomGames()
@@ -212,7 +216,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Log.i("HalkaBoroloxRPC", "step=activity.onResume phase=before_native_activity_reference")
+        diagnosticStep("step=activity.onResume phase=before_native_activity_reference")
         val activityReferenceUpdated = try {
             nativeUpdateActivityReference()
         } catch (error: UnsatisfiedLinkError) {
@@ -226,16 +230,15 @@ class MainActivity : Activity() {
             discordSdkStarted = true
             startDiscordCallbackPump()
         }
-        Log.i("HalkaBoroloxRPC", "step=activity.onResume phase=after_native_activity_reference")
+        diagnosticStep("step=activity.onResume phase=after_native_activity_reference")
     }
 
     private fun registerDiscordActivityDiagnostics() {
-        Log.i("HalkaBoroloxRPC", "step=auth_activity_monitor phase=before_register")
+        diagnosticStep("step=auth_activity_monitor phase=before_register")
         val callbacks = object : Application.ActivityLifecycleCallbacks {
             private fun logActivityStep(activity: Activity, event: String) {
                 if (activity.javaClass.name == "com.discord.socialsdk.AuthenticationActivity") {
-                    Log.i(
-                        "HalkaBoroloxRPC",
+                    diagnosticStep(
                         "step=authentication_activity.$event activity=${activity.javaClass.name}"
                     )
                 }
@@ -270,14 +273,23 @@ class MainActivity : Activity() {
         }
         discordActivityLifecycleCallbacks = callbacks
         application.registerActivityLifecycleCallbacks(callbacks)
-        Log.i("HalkaBoroloxRPC", "step=auth_activity_monitor phase=after_register")
+        diagnosticStep("step=auth_activity_monitor phase=after_register")
     }
 
     private fun startDiscordCallbackPump() {
-        Log.i("HalkaBoroloxRPC", "step=callback_pump.start phase=before")
+        diagnosticStep("step=callback_pump.start phase=before")
         discordCallbackHandler.removeCallbacks(discordCallbackPump)
         val posted = discordCallbackHandler.post(discordCallbackPump)
-        Log.i("HalkaBoroloxRPC", "step=callback_pump.start phase=after posted=$posted")
+        diagnosticStep("step=callback_pump.start phase=after posted=$posted")
+    }
+
+    private fun diagnosticStep(message: String) {
+        Log.i("HalkaBoroloxRPC", message)
+        CrashDiagnostics.record(this, message)
+    }
+
+    fun onNativeDiagnostic(message: String) {
+        diagnosticStep(message)
     }
 
     private fun dp(value: Int): Int =
@@ -1493,6 +1505,19 @@ class MainActivity : Activity() {
                 .show()
         }
 
+        val diagnosticsCard = card(content, 15)
+        sectionTitle(diagnosticsCard, "Crash Diagnostics")
+        diagnosticsCard.addView(
+            text(
+                "Share the app logs and any crash details Android provides. The report can contain technical device data; it stays on this device until you choose where to share it. Share only with someone you trust.",
+                12f,
+                muted
+            )
+        )
+        button(diagnosticsCard, "Share diagnostic report", accent) {
+            shareDiagnosticReport()
+        }
+
         val aboutCard = card(content, 15)
         sectionTitle(aboutCard, "About")
 
@@ -1510,6 +1535,46 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun shareDiagnosticReport() {
+        val reportFile = try {
+            CrashDiagnostics.createReport(this)
+        } catch (error: IOException) {
+            Log.e("HalkaBoroloxRPC", "Could not create the diagnostic report.", error)
+            toast("Could not create the diagnostic report.")
+            return
+        } catch (error: SecurityException) {
+            Log.e("HalkaBoroloxRPC", "Could not create the diagnostic report.", error)
+            toast("Could not create the diagnostic report.")
+            return
+        }
+
+        val report = try {
+            reportFile.readText(Charsets.UTF_8)
+        } catch (error: IOException) {
+            Log.e("HalkaBoroloxRPC", "Could not read the diagnostic report.", error)
+            toast("Could not read the diagnostic report.")
+            return
+        } catch (error: SecurityException) {
+            Log.e("HalkaBoroloxRPC", "Could not read the diagnostic report.", error)
+            toast("Could not read the diagnostic report.")
+            return
+        }
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Halka Borolox RPC diagnostic report")
+            putExtra(Intent.EXTRA_TEXT, report)
+        }
+        try {
+            startActivity(
+                Intent.createChooser(shareIntent, "Share diagnostic report")
+            )
+        } catch (error: ActivityNotFoundException) {
+            Log.e("HalkaBoroloxRPC", "No app is available to share the diagnostic report.", error)
+            toast("No app is available to share the report.")
+        }
+    }
+
     private fun connectDiscord() {
         if (discordReady) {
             toast("Discord is connected as ${discordUsername ?: "your account"}.")
@@ -1521,7 +1586,7 @@ class MainActivity : Activity() {
             return
         }
 
-        Log.i("HalkaBoroloxRPC", "step=nativeStart phase=before app_id=$discordApplicationId")
+        diagnosticStep("step=nativeStart phase=before app_id=$discordApplicationId")
         val started = try {
             nativeStart(discordApplicationId)
         } catch (error: UnsatisfiedLinkError) {
@@ -1533,7 +1598,7 @@ class MainActivity : Activity() {
             toast("Discord SDK initialization failed.")
             false
         }
-        Log.i("HalkaBoroloxRPC", "step=nativeStart phase=after result=$started")
+        diagnosticStep("step=nativeStart phase=after result=$started")
 
         if (!started) {
             toast("Discord SDK initialization failed.")
@@ -1545,7 +1610,7 @@ class MainActivity : Activity() {
         startDiscordCallbackPump()
         discordLoginPending = true
         refreshConnectionPage()
-        Log.i("HalkaBoroloxRPC", "step=nativeAuthorize phase=before")
+        diagnosticStep("step=nativeAuthorize phase=before")
         val authorizationStarted = try {
             nativeAuthorize()
         } catch (error: UnsatisfiedLinkError) {
@@ -1555,8 +1620,7 @@ class MainActivity : Activity() {
             Log.e("HalkaBoroloxRPC", "Discord authorization failed before launch.", error)
             false
         }
-        Log.i(
-            "HalkaBoroloxRPC",
+        diagnosticStep(
             "step=nativeAuthorize phase=after accepted=$authorizationStarted"
         )
 
