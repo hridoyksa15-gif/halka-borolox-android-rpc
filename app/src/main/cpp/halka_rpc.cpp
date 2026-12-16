@@ -612,6 +612,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
     return JNI_FALSE;
 }
 
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
@@ -627,28 +628,14 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         return JNI_FALSE;
     }
 
-    const char* gameChars =
-        env->GetStringUTFChars(gameName, nullptr);
-
-    const char* detailChars =
-        env->GetStringUTFChars(details, nullptr);
-
-    const char* stateChars =
-        env->GetStringUTFChars(state, nullptr);
+    const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
+    const char* detailChars = env->GetStringUTFChars(details, nullptr);
+    const char* stateChars = env->GetStringUTFChars(state, nullptr);
 
     if (!gameChars || !detailChars || !stateChars) {
-        if (gameChars) {
-            env->ReleaseStringUTFChars(gameName, gameChars);
-        }
-
-        if (detailChars) {
-            env->ReleaseStringUTFChars(details, detailChars);
-        }
-
-        if (stateChars) {
-            env->ReleaseStringUTFChars(state, stateChars);
-        }
-
+        if (gameChars) env->ReleaseStringUTFChars(gameName, gameChars);
+        if (detailChars) env->ReleaseStringUTFChars(details, detailChars);
+        if (stateChars) env->ReleaseStringUTFChars(state, stateChars);
         return JNI_FALSE;
     }
 
@@ -660,12 +647,12 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     env->ReleaseStringUTFChars(details, detailChars);
     env->ReleaseStringUTFChars(state, stateChars);
 
+    if (game.empty()) {
+        return JNI_FALSE;
+    }
+
     discordpp::Activity activity;
-
-    activity.SetType(
-        discordpp::ActivityTypes::Playing
-    );
-
+    activity.SetType(discordpp::ActivityTypes::Playing);
     activity.SetName(game);
     activity.SetDetails(detail);
     activity.SetState(currentState);
@@ -674,9 +661,19 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         activity,
         [](discordpp::ClientResult result) {
             if (result.Successful()) {
-                LOGI("Rich Presence updated.");
+                LOGI("Rich Presence confirmed successful by Discord SDK.");
+                notifyActivity(
+                    "onNativePresenceResult",
+                    "(Ljava/lang/String;)V",
+                    {"SUCCESS"}
+                );
             } else {
-                LOGE("Rich Presence update failed.");
+                LOGE("Rich Presence failed: %s", result.Error().c_str());
+                notifyActivity(
+                    "onNativePresenceResult",
+                    "(Ljava/lang/String;)V",
+                    {"FAILED"}
+                );
             }
         }
     );
