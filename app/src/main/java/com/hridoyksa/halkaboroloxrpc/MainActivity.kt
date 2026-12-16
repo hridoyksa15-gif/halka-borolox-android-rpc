@@ -1786,6 +1786,25 @@ fun onNativePresenceResult(result: String) {
         }
     }
 
+         fun onDiscordTokensReceived(
+        accessToken: String,
+        refreshToken: String,
+        expiresIn: String,
+        tokenType: String
+    ) {
+        val saved = DiscordTokenStore.save(
+            applicationContext,
+            accessToken,
+            refreshToken,
+            expiresIn.toIntOrNull() ?: 0,
+            tokenType.toIntOrNull() ?: 0
+        )
+
+        Log.i(
+            "HalkaBoroloxRPC",
+            "Discord token storage result: $saved"
+        )
+         }
     fun onDiscordAuthenticated(
         displayName: String,
         username: String,
