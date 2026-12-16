@@ -63,6 +63,9 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Verify resolved AndroidX Core
+        run: gradle :app:dependencyInsight --dependency androidx.core:core --configuration debugRuntimeClasspath --no-daemon
+
       - name: Build APK
         run: gradle assembleDebug --no-daemon
 
