@@ -660,11 +660,14 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     activity.SetDetails(detail);
     activity.SetState(currentState);
 
+    recordNativeDiagnostic("step=UpdateRichPresence calling_sdk");
+
     discordClient->UpdateRichPresence(
         activity,
         [](discordpp::ClientResult result) {
             if (result.Successful()) {
                 LOGI("Rich Presence confirmed successful by Discord SDK.");
+                recordNativeDiagnostic("step=UpdateRichPresence result=SUCCESS");
                 notifyActivity(
                     "onNativePresenceResult",
                     "(Ljava/lang/String;)V",
@@ -672,6 +675,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
                 );
             } else {
                 LOGE("Rich Presence failed: %s", result.Error().c_str());
+                recordNativeDiagnostic("step=UpdateRichPresence result=FAILED");
                 notifyActivity(
                     "onNativePresenceResult",
                     "(Ljava/lang/String;)V",
@@ -680,6 +684,8 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
             }
         }
     );
+
+    recordNativeDiagnostic("step=UpdateRichPresence sdk_call_returned");
 
     return JNI_TRUE;
 }
@@ -695,7 +701,6 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeClearPresence(
     if (discordClient == nullptr) {
         return JNI_FALSE;
     }
-
     discordClient->ClearRichPresence();
 
     return JNI_TRUE;
