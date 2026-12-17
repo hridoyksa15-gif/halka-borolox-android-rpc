@@ -2144,19 +2144,25 @@ fun onNativePresenceResult(result: String) {
         platform.selectedItem.toString()
     }
 
+val activityName = if (platformName.isNotBlank()) {
+    "$name • $platformName"
+} else {
+    name
+}
+
 val stateText = state.text.toString().trim()
 
-        val sent = try {
-            nativeUpdatePresence(
-    name,
-    detailText,
-    stateText,
-    largeImageUrl,
-    smallImageUrl
-)
-        } catch (_: Exception) {
-            false
-        }
+val sent = try {
+    nativeUpdatePresence(
+        activityName,
+        detailText,
+        stateText,
+        largeImageUrl,
+        smallImageUrl
+    )
+} catch (_: Exception) {
+    false
+}
 if (sent) {
     try {
         val serviceIntent = Intent(
