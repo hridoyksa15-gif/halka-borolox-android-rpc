@@ -2151,6 +2151,13 @@ val activityName = if (platformName.isNotBlank()) {
 }
 
 val stateText = state.text.toString().trim()
+    .let { text ->
+        when {
+            text.length < 2 -> "Playing"
+            text.length > 128 -> text.take(128)
+            else -> text
+        }
+    }
 
 val sent = try {
     nativeUpdatePresence(
