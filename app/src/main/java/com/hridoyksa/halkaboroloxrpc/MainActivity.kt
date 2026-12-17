@@ -26,6 +26,8 @@ import com.discord.socialsdk.DiscordSocialSdkInit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.DataOutputStream
+import java.util.UUID
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
@@ -2208,17 +2210,14 @@ if (sent) {
         }
     }
 
+    
     @Deprecated("Deprecated in Android API")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
+        super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == 1001 &&
             resultCode == RESULT_OK &&
@@ -2235,22 +2234,116 @@ if (sent) {
             }
 
             if (selectingSmall) {
-                smallImageUrl = uri.toString()
-
                 if (::smallPreview.isInitialized) {
                     smallPreview.setImageURI(uri)
                 }
             } else {
-                largeImageUrl = uri.toString()
-
                 if (::largePreview.isInitialized) {
                     largePreview.setImageURI(uri)
                 }
             }
 
-            toast("Image selected.")
+            toast("Uploading image to Cloudinary...")
+            uploadImageToCloudinary(uri, selectingSmall)
         }
     }
+
+    private fun uploadImageToCloudinary(uri: Uri, small: Boolean) {
+        Thread {
+            var connection: HttpURLConnection? = null
+
+            try {
+                val boundary = "Cloudinary-${UUID.randomUUID()}"
+                val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
+
+                connection = URL(
+                    "https://api.cloudinary.com/v1_1/x3mvwmnf/image/upload"
+                ).openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.connectTimeout = 30000
+                connection.readTimeout = 60000
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "multipart/form-data; boundary=$boundary"
+                )
+
+                DataOutputStream(connection.outputStream).use { output ->
+
+                    fun writeField(name: String, value: String) {
+                        output.writeBytes("--$boundary\r\n")
+                        output.writeBytes(
+                            "Content-Disposition: form-data; name=\"$name\"\r\n\r\n"
+                        )
+                        output.write(value.toByteArray(Charsets.UTF_8))
+                        output.writeBytes("\r\n")
+                    }
+
+                    writeField("upload_preset", "uwpkzc3n")
+
+                    output.writeBytes("--$boundary\r\n")
+                    output.writeBytes(
+                        "Content-Disposition: form-data; name=\"file\"; filename=\"image.jpg\"\r\n"
+                    )
+                    output.writeBytes("Content-Type: $mimeType\r\n\r\n")
+
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        input.copyTo(output)
+                    } ?: throw IOException("Unable to read selected image")
+
+                    output.writeBytes("\r\n--$boundary--\r\n")
+                    output.flush()
+                }
+
+                val responseCode = connection.responseCode
+                val responseStream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+
+                val response = responseStream?.bufferedReader()?.use {
+                    it.readText()
+                } ?: ""
+
+                if (responseCode !in 200..299) {
+                    throw IOException("Cloudinary error: $response")
+                }
+
+                val secureUrl = JSONObject(response).optString("secure_url")
+
+                if (secureUrl.isBlank()) {
+                    throw IOException("Cloudinary did not return an image URL")
+                }
+
+                runOnUiThread {
+                    if (small) {
+                        smallImageUrl = secureUrl
+                    } else {
+                        largeImageUrl = secureUrl
+                    }
+
+                    toast("Image uploaded successfully!")
+                }
+
+            } catch (error: Exception) {
+                Log.e(
+                    "HalkaBoroloxRPC",
+                    "Cloudinary image upload failed",
+                    error
+                )
+
+                runOnUiThread {
+                    toast("Image upload failed. Please try again.")
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+    
 
     
     override fun onDestroy() {
