@@ -1870,6 +1870,8 @@ fun onNativePresenceResult(result: String) {
     }
 
     fun onDiscordAuthenticated(
+    
+    fun onDiscordAuthenticated(
         displayName: String,
         username: String,
         avatarUrl: String,
@@ -1890,23 +1892,148 @@ fun onNativePresenceResult(result: String) {
             if (!wasAlreadyConnected) {
                 toast("Connected to Discord as ${discordDisplayName}.")
             }
+
+            fetchDiscordProfile(userId)
         }
+    }
+
+    private fun fetchDiscordProfile(userId: String) {
+        val savedTokens = DiscordTokenStore.load(applicationContext)
+        val accessToken = savedTokens?.get("access") as? String
+
+        if (accessToken.isNullOrBlank()) {
+            Log.w("HalkaBoroloxRPC", "Discord access token unavailable.")
+            return
+        }
+
+        Thread({
+            var connection: HttpURLConnection? = null
+
+            try {
+                connection = URL("https://discord.com/api/v10/users/@me")
+                    .openConnection() as HttpURLConnection
+
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer $accessToken"
+                )
+                connection.setRequestProperty("Accept", "application/json")
+
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    throw IOException(
+                        "Discord API HTTP ${connection.responseCode}"
+                    )
+                }
+
+                val profile = connection.inputStream
+                    .bufferedReader()
+                    .use { JSONObject(it.readText()) }
+
+                val bannerHash = profile.optString("banner")
+                    .takeIf { it.isNotBlank() && it != "null" }
+
+                val bannerUrl = bannerHash?.let {
+                    val extension = if (it.startsWith("a_")) "gif" else "png"
+                    "https://cdn.discordapp.com/banners/$userId/$it.$extension?size=1024"
+                }
+
+                val accentColor = if (
+                    profile.has("accent_color") &&
+                    !profile.isNull("accent_color")
+                ) {
+                    profile.optInt("accent_color")
+                } else {
+                    null
+                }
+
+                val publicFlags = profile.optLong("public_flags", 0L)
+
+                val guild = profile.optJSONObject("primary_guild")
+
+                val guildTag = guild?.optString("tag")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+
+                val guildId = guild?.optString("identity_guild_id")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+
+                val guildBadge = guild?.optString("badge")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+
+                val guildBadgeUrl =
+                    if (guildId != null && guildBadge != null) {
+                        "https://cdn.discordapp.com/clan-badges/$guildId/$guildBadge.png?size=64"
+                    } else {
+                        null
+                    }
+
+                val decoration = profile
+                    .optJSONObject("avatar_decoration_data")
+                    ?.optString("asset")
+                    ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    ?.let {
+                        "https://cdn.discordapp.com/avatar-decoration-presets/$it.png"
+                    }
+
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+
+                    discordBannerUrl = bannerUrl
+                    discordAccentColor = accentColor
+                    discordPublicFlags = publicFlags
+                    discordPrimaryGuildTag = guildTag
+                    discordPrimaryGuildBadgeUrl = guildBadgeUrl
+                    discordAvatarDecorationUrl = decoration
+
+                    refreshConnectionPage()
+
+                    Log.i(
+                        "HalkaBoroloxRPC",
+                        "Discord profile data loaded."
+                    )
+                }
+
+            } catch (error: Exception) {
+                Log.e(
+                    "HalkaBoroloxRPC",
+                    "Discord profile fetch failed.",
+                    error
+                )
+            } finally {
+                connection?.disconnect()
+            }
+        }, "discord-profile-loader").start()
     }
 
     fun onDiscordAuthError(message: String) {
         runOnUiThread {
-            Log.e("HalkaBoroloxRPC", "Discord authorization failed: $message")
+            Log.e(
+                "HalkaBoroloxRPC",
+                "Discord authorization failed: $message"
+            )
+
             discordLoginPending = false
             discordReady = false
             discordDisplayName = null
             discordUsername = null
             discordAvatarUrl = null
             discordUserId = null
+
+            discordBannerUrl = null
+            discordAccentColor = null
+            discordBio = null
+            discordPublicFlags = 0L
+            discordPrimaryGuildTag = null
+            discordPrimaryGuildBadgeUrl = null
+            discordAvatarDecorationUrl = null
+
             refreshConnectionPage()
             toast(message)
         }
     }
-
+    
     private fun refreshConnectionPage() {
         if (currentPage == "Home" || currentPage == "Settings") {
             showPage(currentPage)
