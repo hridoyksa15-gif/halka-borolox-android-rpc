@@ -2015,13 +2015,33 @@ fun onNativePresenceResult(result: String) {
         } catch (_: Exception) {
             false
         }
-
-        if (sent) {
-            toast("Sending activity...")
-        } else {
-            toast("Presence update failed.")
+if (sent) {
+    try {
+        val serviceIntent = Intent(
+            this,
+            DiscordKeepAliveService::class.java
+        ).apply {
+            action = DiscordKeepAliveService.ACTION_START
         }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+
+        toast("Sending activity...")
+    } catch (error: Exception) {
+        Log.e(
+            "HalkaBoroloxRPC",
+            "Could not start Discord activity service.",
+            error
+        )
+        toast("Activity started, but notification service failed.")
     }
+} else {
+    toast("Presence update failed.")
+}
     
 
     private fun chooseImage(small: Boolean) {
