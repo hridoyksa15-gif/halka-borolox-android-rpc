@@ -2041,8 +2041,8 @@ if (sent) {
     }
 } else {
     toast("Presence update failed.")
-}
-    
+     }
+    }  
 
     private fun chooseImage(small: Boolean) {
         selectingSmall = small
