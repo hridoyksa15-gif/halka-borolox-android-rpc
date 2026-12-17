@@ -2138,24 +2138,13 @@ fun onNativePresenceResult(result: String) {
             }
 
         val platformName =
-            if (platform.selectedItem.toString() == "Custom") {
-                customPlatform.text.toString().trim()
-            } else {
-                platform.selectedItem.toString()
-            }
+    if (platform.selectedItem.toString() == "Custom") {
+        customPlatform.text.toString().trim()
+    } else {
+        platform.selectedItem.toString()
+    }
 
-        val stateText = buildString {
-            val enteredState = state.text.toString().trim()
-
-            if (enteredState.isNotEmpty()) {
-                append(enteredState)
-            }
-
-            if (platformName.isNotEmpty()) {
-                if (isNotEmpty()) append(" • ")
-                append(platformName)
-            }
-        }
+val stateText = state.text.toString().trim()
 
         val sent = try {
             nativeUpdatePresence(
