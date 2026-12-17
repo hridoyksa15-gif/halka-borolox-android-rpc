@@ -1868,8 +1868,6 @@ fun onNativePresenceResult(result: String) {
             "Discord token storage result: $saved"
         )
     }
-
-    fun onDiscordAuthenticated(
     
     fun onDiscordAuthenticated(
         displayName: String,
