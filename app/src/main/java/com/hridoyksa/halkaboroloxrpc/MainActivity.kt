@@ -81,6 +81,13 @@ class MainActivity : Activity() {
     private var discordUsername: String? = null
     private var discordAvatarUrl: String? = null
     private var discordUserId: String? = null
+    private var discordBannerUrl: String? = null
+    private var discordAccentColor: Int? = null
+    private var discordBio: String? = null
+    private var discordPublicFlags: Long = 0L
+    private var discordPrimaryGuildTag: String? = null
+    private var discordPrimaryGuildBadgeUrl: String? = null
+    private var discordAvatarDecorationUrl: String? = null
     private var firstCallbackPumpTick = true
     private var discordActivityLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private val discordCallbackHandler = Handler(Looper.getMainLooper())
