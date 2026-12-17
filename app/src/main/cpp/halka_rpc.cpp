@@ -834,7 +834,6 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
 }
 
 
-
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
@@ -858,8 +857,10 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
     const char* detailChars = env->GetStringUTFChars(details, nullptr);
     const char* stateChars = env->GetStringUTFChars(state, nullptr);
+
     const char* largeImageChars = largeImage
             ? env->GetStringUTFChars(largeImage, nullptr) : nullptr;
+
     const char* smallImageChars = smallImage
             ? env->GetStringUTFChars(smallImage, nullptr) : nullptr;
 
@@ -875,8 +876,12 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     std::string game(gameChars);
     std::string detail(detailChars);
     std::string currentState(stateChars);
-    std::string largeImageUrl = largeImageChars ? largeImageChars : "";
-    std::string smallImageUrl = smallImageChars ? smallImageChars : "";
+
+    std::string largeImageUrl =
+            largeImageChars ? largeImageChars : "";
+
+    std::string smallImageUrl =
+            smallImageChars ? smallImageChars : "";
 
     env->ReleaseStringUTFChars(gameName, gameChars);
     env->ReleaseStringUTFChars(details, detailChars);
@@ -885,6 +890,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     if (largeImageChars) {
         env->ReleaseStringUTFChars(largeImage, largeImageChars);
     }
+
     if (smallImageChars) {
         env->ReleaseStringUTFChars(smallImage, smallImageChars);
     }
@@ -899,6 +905,21 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     activity.SetDetails(detail);
     activity.SetState(currentState);
 
+    // Set Cloudinary images
+    discordpp::ActivityAssets assets;
+
+    if (!largeImageUrl.empty()) {
+        assets.SetLargeImage(largeImageUrl);
+    }
+
+    if (!smallImageUrl.empty()) {
+        assets.SetSmallImage(smallImageUrl);
+    }
+
+    if (!largeImageUrl.empty() || !smallImageUrl.empty()) {
+        activity.SetAssets(assets);
+    }
+
     recordNativeDiagnostic("step=UpdateRichPresence calling_sdk");
 
     discordClient->UpdateRichPresence(
@@ -909,6 +930,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
             if (result.Successful()) {
                 LOGI("Rich Presence confirmed successful by Discord SDK.");
                 recordNativeDiagnostic("step=UpdateRichPresence result=SUCCESS");
+
                 notifyActivity(
                     "onNativePresenceResult",
                     "(Ljava/lang/String;)V",
@@ -917,6 +939,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
             } else {
                 LOGE("Rich Presence failed: %s", result.Error().c_str());
                 recordNativeDiagnostic("step=UpdateRichPresence result=FAILED");
+
                 notifyActivity(
                     "onNativePresenceResult",
                     "(Ljava/lang/String;)V",
@@ -930,6 +953,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
 
     return JNI_TRUE;
 }
+
 
 
 extern "C"
