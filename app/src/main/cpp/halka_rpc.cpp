@@ -834,6 +834,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeAuthorize(
 }
 
 
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
@@ -841,7 +842,9 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         jobject,
         jstring gameName,
         jstring details,
-        jstring state) {
+        jstring state,
+        jstring largeImage,
+        jstring smallImage) {
 
     recordNativeDiagnostic("step=UpdateRichPresence entered");
 
@@ -855,21 +858,36 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
     const char* detailChars = env->GetStringUTFChars(details, nullptr);
     const char* stateChars = env->GetStringUTFChars(state, nullptr);
+    const char* largeImageChars = largeImage
+            ? env->GetStringUTFChars(largeImage, nullptr) : nullptr;
+    const char* smallImageChars = smallImage
+            ? env->GetStringUTFChars(smallImage, nullptr) : nullptr;
 
     if (!gameChars || !detailChars || !stateChars) {
         if (gameChars) env->ReleaseStringUTFChars(gameName, gameChars);
         if (detailChars) env->ReleaseStringUTFChars(details, detailChars);
         if (stateChars) env->ReleaseStringUTFChars(state, stateChars);
+        if (largeImageChars) env->ReleaseStringUTFChars(largeImage, largeImageChars);
+        if (smallImageChars) env->ReleaseStringUTFChars(smallImage, smallImageChars);
         return JNI_FALSE;
     }
 
     std::string game(gameChars);
     std::string detail(detailChars);
     std::string currentState(stateChars);
+    std::string largeImageUrl = largeImageChars ? largeImageChars : "";
+    std::string smallImageUrl = smallImageChars ? smallImageChars : "";
 
     env->ReleaseStringUTFChars(gameName, gameChars);
     env->ReleaseStringUTFChars(details, detailChars);
     env->ReleaseStringUTFChars(state, stateChars);
+
+    if (largeImageChars) {
+        env->ReleaseStringUTFChars(largeImage, largeImageChars);
+    }
+    if (smallImageChars) {
+        env->ReleaseStringUTFChars(smallImage, smallImageChars);
+    }
 
     if (game.empty()) {
         return JNI_FALSE;
@@ -882,7 +900,6 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     activity.SetState(currentState);
 
     recordNativeDiagnostic("step=UpdateRichPresence calling_sdk");
-
 
     discordClient->UpdateRichPresence(
         activity,
@@ -910,10 +927,10 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     );
 
     recordNativeDiagnostic("step=UpdateRichPresence sdk_call_returned");
-    
 
     return JNI_TRUE;
 }
+
 
 extern "C"
 JNIEXPORT jboolean JNICALL
