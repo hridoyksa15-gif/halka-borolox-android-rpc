@@ -199,10 +199,12 @@ class MainActivity : Activity() {
     private external fun nativeRunCallbacks(): Boolean
 
     private external fun nativeUpdatePresence(
-        game: String,
-        details: String,
-        state: String
-    ): Boolean
+    game: String,
+    details: String,
+    state: String,
+    largeImage: String,
+    smallImage: String
+): Boolean
 
     private external fun nativeClearPresence(): Boolean
 
@@ -2157,10 +2159,12 @@ fun onNativePresenceResult(result: String) {
 
         val sent = try {
             nativeUpdatePresence(
-                name,
-                detailText,
-                stateText
-            )
+    name,
+    detailText,
+    stateText,
+    largeImageUrl,
+    smallImageUrl
+)
         } catch (_: Exception) {
             false
         }
