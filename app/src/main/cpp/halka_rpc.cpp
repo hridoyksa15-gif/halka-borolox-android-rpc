@@ -902,20 +902,16 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     discordpp::Activity activity;
 activity.SetType(discordpp::ActivityTypes::Playing);
 
-// Game title stays as the activity name
+// Platform appears after Playing
 activity.SetName(game);
 
-// Show platform in the Playing status header
-activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::State);
+// Highlight the game title in the activity card
+activity.SetDetails(detail);
 
-// Keep details empty so the game title is not repeated
-if (detail.size() >= 2) {
-    activity.SetDetails(detail);
-}
-
-if (currentState.size() >= 2) {
-    activity.SetState(currentState);
-}
+// Display game details instead of platform in member status
+activity.SetStatusDisplayType(
+    discordpp::StatusDisplayTypes::Details
+);
 
 // Start elapsed-time counter
 discordpp::ActivityTimestamps timestamps;
