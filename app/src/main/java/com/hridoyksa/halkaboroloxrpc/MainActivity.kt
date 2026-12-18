@@ -2127,49 +2127,31 @@ fun onNativePresenceResult(result: String) {
             toast("Enter a game name first.")
             return
         }
-
-        val detailText = details.text.toString().trim()
-            .let { text ->
-                when {
-                    text.length < 2 -> "Playing"
-                    text.length > 128 -> text.take(128)
-                    else -> text
-                }
-            }
-
-        val platformName =
+val platformName =
     if (platform.selectedItem.toString() == "Custom") {
         customPlatform.text.toString().trim()
     } else {
         platform.selectedItem.toString()
     }
 
-val activityName = if (platformName.isNotBlank()) {
-    "$name • $platformName"
+val activityHeader = if (platformName.isNotBlank()) {
+    "on $platformName"
 } else {
-    name
+    "on Custom"
 }
-
-val stateText = state.text.toString().trim()
-    .let { text ->
-        when {
-            text.length < 2 -> "Playing"
-            text.length > 128 -> text.take(128)
-            else -> text
-        }
-    }
 
 val sent = try {
     nativeUpdatePresence(
-        activityName,
-        detailText,
-        stateText,
+        activityHeader,
+        name,
+        "",
         largeImageUrl,
         smallImageUrl
     )
 } catch (_: Exception) {
     false
 }
+        
 if (sent) {
     try {
         val serviceIntent = Intent(
