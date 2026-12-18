@@ -900,10 +900,13 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     }
 
     discordpp::Activity activity;
-    activity.SetType(discordpp::ActivityTypes::Playing);
-    activity.SetName(game);
-    activity.SetDetails(detail);
+activity.SetType(discordpp::ActivityTypes::Playing);
+activity.SetName(game);
+activity.SetDetails(detail);
+
+if (currentState.size() >= 2) {
     activity.SetState(currentState);
+}
 
     // Set Cloudinary images
     discordpp::ActivityAssets assets;
