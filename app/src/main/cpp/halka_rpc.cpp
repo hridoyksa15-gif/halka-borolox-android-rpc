@@ -901,8 +901,24 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
 
     discordpp::Activity activity;
 activity.SetType(discordpp::ActivityTypes::Playing);
+
+// Show platform beside "Playing" in the header
 activity.SetName(game);
+activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Name);
+
+// Show actual game title beside the cover image
 activity.SetDetails(detail);
+
+// Start elapsed-time counter
+discordpp::ActivityTimestamps timestamps;
+const auto now = std::chrono::system_clock::now();
+const auto startSeconds =
+        std::chrono::duration_cast<std::chrono::seconds>(
+                now.time_since_epoch()
+        ).count();
+
+timestamps.SetStart(static_cast<uint64_t>(startSeconds));
+activity.SetTimestamps(timestamps);
 
 if (currentState.size() >= 2) {
     activity.SetState(currentState);
