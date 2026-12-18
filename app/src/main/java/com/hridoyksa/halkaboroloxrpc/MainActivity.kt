@@ -2134,7 +2134,7 @@ val platformName =
         platform.selectedItem.toString()
     }
 
-val activityHeader = if (platformName.isNotBlank()) {
+val stateText = if (platformName.isNotBlank()) {
     "on $platformName"
 } else {
     "on Custom"
@@ -2142,9 +2142,9 @@ val activityHeader = if (platformName.isNotBlank()) {
 
 val sent = try {
     nativeUpdatePresence(
-        activityHeader,
         name,
         "",
+        stateText,
         largeImageUrl,
         smallImageUrl
     )
