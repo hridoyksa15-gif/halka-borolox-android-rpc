@@ -199,7 +199,6 @@ class MainActivity : Activity() {
     private external fun nativeRunCallbacks(): Boolean
 
     private external fun nativeUpdatePresence(
-    private external fun nativeUpdatePresence(
     game: String,
     details: String,
     state: String,
