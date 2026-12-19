@@ -2128,6 +2128,7 @@ fun onNativePresenceResult(result: String) {
             return
         }
  
+
 val platformName =
     if (platform.selectedItem.toString() == "Custom") {
         customPlatform.text.toString().trim()
@@ -2135,6 +2136,7 @@ val platformName =
         platform.selectedItem.toString()
     }
 
+val activityHeader = "on $platformName"
 
 val platformLogoUrl = when (platformName.lowercase().trim()) {
     "playstation" ->
@@ -2153,7 +2155,6 @@ val platformLogoUrl = when (platformName.lowercase().trim()) {
         "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fwindows%2FFFFFFF&output=png&w=128"
     else -> smallImageUrl
 }
-
 
 val sent = try {
     nativeUpdatePresence(
