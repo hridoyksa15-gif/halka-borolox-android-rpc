@@ -2135,23 +2135,25 @@ val platformName =
         platform.selectedItem.toString()
     }
 
-val activityHeader = "on $platformName"
 
-val platformLogoUrl = when (platformName.lowercase()) {
+val platformLogoUrl = when (platformName.lowercase().trim()) {
     "playstation" ->
-        "https://cdn.simpleicons.org/playstation/FFFFFF"
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fplaystation%2FFFFFFF&output=png&w=128"
     "xbox" ->
-        "https://cdn.simpleicons.org/xbox/107C10"
-    "pc" ->
-        "https://cdn.simpleicons.org/windows/FFFFFF"
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fxbox%2F107C10&output=png&w=128"
     "android" ->
-        "https://cdn.simpleicons.org/android/3DDC84"
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fandroid%2F3DDC84&output=png&w=128"
     "ios" ->
-        "https://cdn.simpleicons.org/apple/FFFFFF"
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fapple%2FFFFFFF&output=png&w=128"
     "nintendo" ->
-        "https://cdn.simpleicons.org/nintendo/E60012"
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fnintendo%2FE60012&output=png&w=128"
+    "steam" ->
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fsteam%2FFFFFFF&output=png&w=128"
+    "pc", "desktop" ->
+        "https://images.weserv.nl/?url=cdn.simpleicons.org%2Fwindows%2FFFFFFF&output=png&w=128"
     else -> smallImageUrl
 }
+
 
 val sent = try {
     nativeUpdatePresence(
