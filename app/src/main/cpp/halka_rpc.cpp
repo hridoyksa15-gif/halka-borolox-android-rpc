@@ -855,9 +855,11 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         return JNI_FALSE;
     }
 
-    const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
+        const char* gameChars = env->GetStringUTFChars(gameName, nullptr);
     const char* detailChars = env->GetStringUTFChars(details, nullptr);
     const char* stateChars = env->GetStringUTFChars(state, nullptr);
+    const char* activityTypeChars =
+            env->GetStringUTFChars(activityTypeName, nullptr);
 
     const char* largeImageChars = largeImage
             ? env->GetStringUTFChars(largeImage, nullptr) : nullptr;
@@ -865,10 +867,11 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     const char* smallImageChars = smallImage
             ? env->GetStringUTFChars(smallImage, nullptr) : nullptr;
 
-    if (!gameChars || !detailChars || !stateChars) {
+    if (!gameChars || !detailChars || !stateChars || !activityTypeChars) {
         if (gameChars) env->ReleaseStringUTFChars(gameName, gameChars);
         if (detailChars) env->ReleaseStringUTFChars(details, detailChars);
         if (stateChars) env->ReleaseStringUTFChars(state, stateChars);
+        if (activityTypeChars) env->ReleaseStringUTFChars(activityTypeName, activityTypeChars);
         if (largeImageChars) env->ReleaseStringUTFChars(largeImage, largeImageChars);
         if (smallImageChars) env->ReleaseStringUTFChars(smallImage, smallImageChars);
         return JNI_FALSE;
@@ -877,6 +880,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     std::string game(gameChars);
     std::string detail(detailChars);
     std::string currentState(stateChars);
+    std::string activityTypeValue(activityTypeChars);
 
     std::string largeImageUrl =
             largeImageChars ? largeImageChars : "";
@@ -887,6 +891,7 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     env->ReleaseStringUTFChars(gameName, gameChars);
     env->ReleaseStringUTFChars(details, detailChars);
     env->ReleaseStringUTFChars(state, stateChars);
+    env->ReleaseStringUTFChars(activityTypeName, activityTypeChars);
 
     if (largeImageChars) {
         env->ReleaseStringUTFChars(largeImage, largeImageChars);
@@ -901,7 +906,18 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
     }
 
     discordpp::Activity activity;
-activity.SetType(discordpp::ActivityTypes::Playing);
+
+if (activityTypeValue == "Streaming") {
+    activity.SetType(discordpp::ActivityTypes::Streaming);
+} else if (activityTypeValue == "Listening") {
+    activity.SetType(discordpp::ActivityTypes::Listening);
+} else if (activityTypeValue == "Watching") {
+    activity.SetType(discordpp::ActivityTypes::Watching);
+} else if (activityTypeValue == "Competing") {
+    activity.SetType(discordpp::ActivityTypes::Competing);
+} else {
+    activity.SetType(discordpp::ActivityTypes::Playing);
+}
 
 // Platform appears after Playing
 activity.SetName(game);
