@@ -843,7 +843,8 @@ Java_com_hridoyksa_halkaboroloxrpc_MainActivity_nativeUpdatePresence(
         jstring details,
         jstring state,
         jstring largeImage,
-        jstring smallImage) {
+        jstring smallImage,
+        jstring activityTypeName) {
 
     recordNativeDiagnostic("step=UpdateRichPresence entered");
 
