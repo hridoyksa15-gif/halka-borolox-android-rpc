@@ -2127,6 +2127,7 @@ fun onNativePresenceResult(result: String) {
             toast("Enter a game name first.")
             return
         }
+ 
 val platformName =
     if (platform.selectedItem.toString() == "Custom") {
         customPlatform.text.toString().trim()
@@ -2134,23 +2135,36 @@ val platformName =
         platform.selectedItem.toString()
     }
 
-val activityHeader = if (platformName.isNotBlank()) {
-    "on $platformName"
-} else {
-    "on Custom"
+val activityHeader = "on $platformName"
+
+val platformLogoUrl = when (platformName.lowercase()) {
+    "playstation" ->
+        "https://cdn.simpleicons.org/playstation/FFFFFF"
+    "xbox" ->
+        "https://cdn.simpleicons.org/xbox/107C10"
+    "pc" ->
+        "https://cdn.simpleicons.org/windows/FFFFFF"
+    "android" ->
+        "https://cdn.simpleicons.org/android/3DDC84"
+    "ios" ->
+        "https://cdn.simpleicons.org/apple/FFFFFF"
+    "nintendo" ->
+        "https://cdn.simpleicons.org/nintendo/E60012"
+    else -> smallImageUrl
 }
 
 val sent = try {
     nativeUpdatePresence(
-        activityHeader,
         name,
+        activityHeader,
         "",
         largeImageUrl,
-        smallImageUrl
+        platformLogoUrl
     )
 } catch (_: Exception) {
     false
 }
+
         
 if (sent) {
     try {
