@@ -199,11 +199,13 @@ class MainActivity : Activity() {
     private external fun nativeRunCallbacks(): Boolean
 
     private external fun nativeUpdatePresence(
+    private external fun nativeUpdatePresence(
     game: String,
     details: String,
     state: String,
     largeImage: String,
-    smallImage: String
+    smallImage: String,
+    activityType: String
 ): Boolean
 
     private external fun nativeClearPresence(): Boolean
