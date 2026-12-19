@@ -923,7 +923,9 @@ if (activityTypeValue == "Streaming") {
 activity.SetName(game);
 
 // Highlight the game title in the activity card
-activity.SetDetails(detail);
+if (detail.size() >= 2) {
+    activity.SetDetails(detail);
+}
 
 // Display game details instead of platform in member status
 activity.SetStatusDisplayType(
