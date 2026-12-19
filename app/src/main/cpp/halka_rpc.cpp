@@ -910,7 +910,7 @@ activity.SetDetails(detail);
 
 // Display game details instead of platform in member status
 activity.SetStatusDisplayType(
-    discordpp::StatusDisplayTypes::Details
+    discordpp::StatusDisplayTypes::Name
 );
 
 // Start elapsed-time counter
