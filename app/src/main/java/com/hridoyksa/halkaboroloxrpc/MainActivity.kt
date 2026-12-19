@@ -2160,8 +2160,8 @@ val platformLogoUrl = when (platformName.lowercase().trim()) {
 val sent = try {
     nativeUpdatePresence(
         name,
-        name,
-        "",
+        details.text.toString(),
+        state.text.toString(),
         largeImageUrl,
         platformLogoUrl,
         activityType.selectedItem.toString()
